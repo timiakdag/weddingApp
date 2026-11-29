@@ -35,10 +35,9 @@ deploying. It's also the only local way to exercise the returning-guest restore,
 
 ## Migration history
 
-The app moved from Create React App to Vite on 2026-11-22. Until it has been through a prod
-deploy, an old CRA `build/` folder may still be on disk. Nothing deploys it any more, and it can
-be deleted. Backups of the pre-migration `.env` files (`REACT_APP_` prefixes) are in `envBackup/`,
-which is gitignored.
+The app moved from Create React App to Vite on 2026-11-22. It was merged to `main` and deployed
+to prod the same day. The old CRA `build/` folder and the `envBackup/` copies of the
+pre-migration `.env` files have been deleted.
 
 ## Local caches
 

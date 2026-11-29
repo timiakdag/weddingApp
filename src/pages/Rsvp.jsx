@@ -2,6 +2,8 @@ import { useReducer, useState } from "react";
 import {doc, setDoc, serverTimestamp} from "firebase/firestore";
 import { db } from "../firebase";
 import { rsvpReducer, initialRsvpState } from "./rsvpReducer";
+import { applyAttendanceRules } from "./rsvpSaveRules";
+import { getStepErrors, getFormErrors } from "./rsvpFormValidation";
 import RsvpPage from "../reactComponents/RsvpPage"
 import DietPage from "../reactComponents/DietPage";
 import SongPage from "../reactComponents/SongPage";
@@ -18,6 +20,13 @@ function Rsvp(){
     //   who declined is still on record.
     // attendees -> derived: the subset of everyone whose rsvpStatus is "yes". One diet page each.
     // currentPage -> Pagination of RSVP form
+    // stepKind -> derived: "party" (page 0), "diet" (pages 1..attendees), "songs" (last page).
+    //   Picks the requirements in rsvpFormValidation.js.
+    // stepErrors -> derived: [{ message, guestIds }] for the current step. Empty = can continue.
+    // errorsShownFor -> the step key where the guest tried to continue with errors outstanding.
+    //   Errors only show on that step, so moving to another step or party starts clean.
+    // lastPage -> derived: the song page, or page 0 when everyone has answered and nobody is
+    //   attending (there's nothing more to ask, so step 0 shows Submit).
     // submitStatus -> "idle" | "submitting" | "success" | "error"
     //
     //:Doc database
@@ -38,6 +47,14 @@ function Rsvp(){
     const everyone = [...partyMembers, ...additionalGuests.filter(g => g.fullName.trim())];
     const attendees = everyone.filter(g => rsvpStatus[g.guestId] === "yes");
     const songPage = attendees.length + 1;
+    const stepKind = currentPage === 0 ? "party" : currentPage < songPage ? "diet" : "songs";
+    const stepErrors = getStepErrors(stepKind, rsvp);
+    // Everyone answered and nobody is coming: no diet or song pages, so step 0 shows Submit.
+    const everyoneDeclined = getStepErrors("party", rsvp).length === 0 && attendees.length === 0;
+    const lastPage = everyoneDeclined ? 0 : songPage;
+    const stepKey = `${selectedGuest?.partyIdentifier}:${currentPage}`;
+    const [errorsShownFor, setErrorsShownFor] = useState(null);
+    const showStepErrors = errorsShownFor === stepKey;
     const [submitStatus,setSubmitStatus] = useState("idle");
 
     async function handleSubmit(e){
@@ -46,6 +63,14 @@ function Rsvp(){
        if (!selectedGuest) {
         return;
       }
+      // Check every step, not just this one. Today only step 0 has requirements, so the errors
+      // show there; a requirement on a later step would need to send the guest back to it.
+      if (getFormErrors(rsvp).length > 0) {
+        setErrorsShownFor(stepKey);
+        return;
+      }
+      // Save rules decide what reaches Firestore (e.g. no diet for a guest who declined).
+      const saved = applyAttendanceRules(rsvp);
       try {
       setSubmitStatus("submitting");
       const partyIdentifier =
@@ -73,11 +98,11 @@ function Rsvp(){
               fullName: member.fullName,
             }),
 
-        rsvpStatus,
+        rsvpStatus: saved.rsvpStatus,
 
-        dietaryRequirements,
+        dietaryRequirements: saved.dietaryRequirements,
 
-        songRequests,
+        songRequests: saved.songRequests,
       };
     
     const responseRef = doc(db,"responses",partyIdentifier);
@@ -119,6 +144,8 @@ function Rsvp(){
           "additionalGuests": additionalGuests,
           "rsvpStatus": rsvpStatus,
           "dispatch": dispatch,
+          "stepErrors": stepErrors,
+          "showStepErrors": showStepErrors,
         }}/>;
       }else if (currentPage<songPage){
         const dietIndex = currentPage - 1;
@@ -136,6 +163,10 @@ function Rsvp(){
     }
 
     function nextPageLogic(){
+      if (stepErrors.length > 0) {
+        setErrorsShownFor(stepKey);
+        return;
+      }
       setCurrentPage(prev => prev+1)
     }
 
@@ -151,14 +182,14 @@ function Rsvp(){
     }
 
     function showNextButton(){
-      if(currentPage<songPage){
+      if(currentPage<lastPage){
         return true;
       }
       return false;
     }
 
     function showSubmitButton(){
-      if(currentPage===songPage){
+      if(currentPage===lastPage){
         return true;
       }
       return false;

@@ -28,6 +28,15 @@ export default [
     },
   },
 
+  // Helper scripts run by Node (e.g. the Vitest wrapper), as ES modules.
+  {
+    files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      sourceType: 'module',
+      globals: globals.node,
+    },
+  },
+
   // tailwind.config.js and postcss.config.js are CommonJS files that Node runs.
   {
     files: ['*.config.js'],

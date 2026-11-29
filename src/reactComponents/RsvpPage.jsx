@@ -1,8 +1,9 @@
 import Fuse from "fuse.js";
-import { useMemo, useRef, useEffect, useState, useCallback, Fragment } from "react";
+import { useMemo, useRef, useEffect, useState, useCallback } from "react";
 import {db} from "../firebase";
 import {collection,getDoc,getDocs, doc} from "firebase/firestore";
 import { additionalGuestId } from "../pages/rsvpReducer";
+import ChoiceListBinary from "./ChoiceListBinary";
 
 function RsvpPage({props}){
     const name = props.name;
@@ -11,6 +12,11 @@ function RsvpPage({props}){
     const additionalGuests = props.additionalGuests;
     const rsvpStatus = props.rsvpStatus;
     const dispatch = props.dispatch;
+    // stepErrors -> [{ message, guestIds }] from getStepErrors("party", ...) in Rsvp.jsx
+    // showStepErrors -> true once the guest has tried to continue with errors outstanding
+    const stepErrors = props.stepErrors;
+    const showStepErrors = props.showStepErrors;
+    const visibleErrors = showStepErrors ? stepErrors : [];
 
     const timeoutRef = useRef(null);
 
@@ -174,6 +180,27 @@ function RsvpPage({props}){
     loadExistingResponse(guest.partyIdentifier);
     }
 
+    // Extra-guest name boxes under a member's row in ChoiceListBinary, one per allowedGuests.
+    function renderExtraGuestInputs(guestId) {
+    const member = partyMembers.find(m => m.guestId === guestId);
+    return Array.from({ length: Number(member.allowedGuests) || 0 }, (_, i) => {
+      const extraId = additionalGuestId(guestId, i);
+      const extraGuest = additionalGuests.find(g => g.guestId === extraId);
+      return (
+        <input
+          key={extraId}
+          type="text"
+          value={extraGuest?.fullName ?? ""}
+          onChange={e => dispatch({ type: "additionalGuestNamed", hostGuestId: guestId, index: i, name: e.target.value })}
+          disabled={rsvpStatus[guestId] === "no"}
+          maxLength={60}
+          placeholder="Guest's name"
+          className="col-span-2 border border-black text-black bg-white px-2 py-1 disabled:opacity-50"
+        />
+      );
+    });
+    }
+
     function resetGuestSelection() {
     localStorage.removeItem("partyIdentifier");
 
@@ -226,56 +253,15 @@ return (
       <>
         <h2 className="text-lg font-bold mb-2">Your Party</h2>
 
-        <div className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2">
-        {partyMembers.map(member => (
-          <Fragment key={member.guestId}>
-            <div className="text-right break-words">{member.fullName}</div>
-
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => dispatch({ type: "guestStatusSet", guestId: member.guestId, status: "yes" })}
-                className={`px-3 py-1 border rounded text-black transition
-                ${rsvpStatus[member.guestId] === "yes"
-                  ? "bg-blue-200 border-blue-400"
-                  : "bg-white border-gray-300 hover:bg-gray-100"
-                }`}
-              >
-                Yes
-              </button>
-
-              <button
-                type="button"
-                onClick={() => dispatch({ type: "guestStatusSet", guestId: member.guestId, status: "no" })}
-                className={`px-3 py-1 border rounded text-black transition
-                ${rsvpStatus[member.guestId] === "no"
-                  ? "bg-blue-200 border-blue-400"
-                  : "bg-white border-gray-300 hover:bg-gray-100"
-                }`}
-              >
-                No
-              </button>
-            </div>
-
-            {Array.from({ length: Number(member.allowedGuests) || 0 }, (_, i) => {
-              const extraId = additionalGuestId(member.guestId, i);
-              const extraGuest = additionalGuests.find(g => g.guestId === extraId);
-              return (
-                <input
-                  key={extraId}
-                  type="text"
-                  value={extraGuest?.fullName ?? ""}
-                  onChange={e => dispatch({ type: "additionalGuestNamed", hostGuestId: member.guestId, index: i, name: e.target.value })}
-                  disabled={rsvpStatus[member.guestId] === "no"}
-                  maxLength={60}
-                  placeholder="Guest's name"
-                  className="col-span-2 border border-black text-black bg-white px-2 py-1 disabled:opacity-50"
-                />
-              );
-            })}
-          </Fragment>
-        ))}
-        </div>
+        <ChoiceListBinary
+          items={partyMembers.map(member => ({ id: member.guestId, label: member.fullName }))}
+          values={rsvpStatus}
+          onChange={(guestId, status) => dispatch({ type: "guestStatusSet", guestId, status })}
+          required
+          invalidIds={visibleErrors.flatMap(error => error.guestIds ?? [])}
+          errorMessage={visibleErrors.map(error => error.message).join(" ") || null}
+          renderAfterRow={renderExtraGuestInputs}
+        />
         <br />
         <div className="flex items-center mb-2 gap-4 justify-between p-10">
           <button type="button" onClick={()=>resetGuestSelection()} className={`px-3 py-1 border rounded text-black bg-white border-gray-300 hover:bg-gray-100`}>Change Guest</button>
