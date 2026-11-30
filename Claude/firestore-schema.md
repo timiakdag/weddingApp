@@ -1,7 +1,7 @@
 # Firestore Schema
 
 The repo has no schema file. The field shapes below come from the read and write calls in
-`src/pages/Rsvp.jsx` and `src/reactComponents/RsvpPage.jsx`. If a task depends on exact field
+`src/pages/Rsvp.jsx` and `src/reactComponents/rsvp/RsvpPage.jsx`. If a task depends on exact field
 behavior, check the Firebase console. The security rules, however, are the deployed rules, not a
 reconstruction.
 

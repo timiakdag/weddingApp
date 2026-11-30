@@ -3,11 +3,18 @@
 ## Folder layout
 
 - `src/pages/`: routed, top-level screens, one per `<Route>` in `App.jsx`.
-- `src/reactComponents/`: shared components plus the RSVP sub-steps. `RsvpPage`,
-  `DietPage` and `SongPage` are steps of one flow, not general-purpose components.
-  `ChoiceListBinary` is general-purpose.
-- `src/pages/rsvp*.js`: the RSVP logic as plain modules (reducer, form validation, save rules),
-  each with a `.test.js` beside it.
+- `src/reactComponents/`, split into three folders on 2026-11-30:
+  - `layout/`: the site shell, reused across pages: `Navbar` (App), `ContentWrapper` (About,
+    Accommodation, Questions, Schedule), `PageHeader`, `InsideArchDiv`, `ArchedTextBox`.
+  - `shared/`: reusable UI with generic props: `ChoiceListBinary`, `FAQItem`.
+  - `rsvp/`: the RSVP steps, which are parts of one flow and not general-purpose: `RsvpPage`,
+    `DietPage`, `SongPage` (with `SongEntryBox` inside it).
+  - A feature has a matching pair of folders: `lib/rsvp/` for its logic and
+    `reactComponents/rsvp/` for its UI.
+- `src/lib/<feature>/`: non-UI logic, grouped by feature. `src/lib/rsvp/` holds the RSVP logic
+  as plain modules (reducer, form validation, save rules, guest search), each with a
+  `.test.js` beside it. Moved there from `src/pages/` on 2026-11-30. A future `src/lib/admin/`
+  follows the same pattern.
 - `scripts/`: Node helper scripts (currently the Vitest wrapper).
 - `src/images/`: background images bundled by Vite (output with hashed names in `dist/assets/`).
   Carousel photos are served from Cloudinary instead (see Home below).
@@ -36,6 +43,11 @@
   `rsvpFormValidation.test.js`. All are pure-function unit tests with fixture data; there are no
   component tests yet, which would need jsdom and React Testing Library. Vitest reads
   `vite.config.mjs`; there's no separate Vitest config.
+- **GitHub Actions** (`.github/workflows/ci.yml`): one `check` job on `ubuntu-latest` with
+  Node 26 and an npm cache. It runs `npm ci` (fails if `package-lock.json` is out of sync), lint,
+  `npm test` and `npm run build`, with `permissions: contents: read`. It's triggered by every push
+  and pull request. No secrets: the build succeeds with empty `VITE_*` values. No branch
+  protection is set; merges are done locally for now.
 - **`scripts/vitest.mjs`** wraps the Vitest CLI to work around a Windows bug. With a lowercase
   drive letter in the working directory (`c:\`, how VS Code opens this workspace), Node loads
   Vitest's internals under two path spellings. The test file then gets a copy whose runner was
@@ -53,7 +65,7 @@
 | `/accommodation` | `Accommodation` |
 | `/rsvp`          | `Rsvp`          |
 
-`App.jsx` uses `reactComponents/Navbar.jsx` as the site navigation. It also swaps the background
+`App.jsx` uses `reactComponents/layout/Navbar.jsx` as the site navigation. It also swaps the background
 with Tailwind responsive classes: a desktop image at `lg:` and above, and below `lg:` a mobile
 image rendered twice (stacked, the second rotated 180°).
 
@@ -80,7 +92,7 @@ An image carousel served by Cloudinary:
 
 `src/pages/Rsvp.jsx` owns all the state for the multi-step form:
 
-- **`useReducer(rsvpReducer)`** (`src/pages/rsvpReducer.js`): the response being built, made up
+- **`useReducer(rsvpReducer)`** (`src/lib/rsvp/rsvpReducer.js`): the response being built, made up
   of `selectedGuest`, `partyMembers`, `additionalGuests`, `rsvpStatus`, `dietaryRequirements` and
   `songRequests`. Actions: `partySelected`, `responseLoaded`, `partyCleared`, `guestStatusSet`,
   `additionalGuestNamed`, `dietChanged`, `songAdded`, `songRemoved`. The reducer enforces the
@@ -119,7 +131,7 @@ An image carousel served by Cloudinary:
   `anyoneAttending` is false. Because every save passes through it, stale data from older
   responses can't be resaved.
 
-### `ChoiceListBinary` (`src/reactComponents/ChoiceListBinary.jsx`)
+### `ChoiceListBinary` (`src/reactComponents/shared/ChoiceListBinary.jsx`)
 
 A reusable list of labelled Yes/No rows, built for the party list and intended for future
 required Yes/No lists.
@@ -135,8 +147,8 @@ required Yes/No lists.
 `getCurrentPage()` picks the step to render:
 
 1. **Page 0, `RsvpPage`**: guest lookup.
-   - Loads the entire `invitations` collection once on mount, then searches it client-side (see
-     `conventions.md`).
+   - Loads the entire `invitations` collection once on mount, then searches it client-side with
+     `createGuestSearch` from `lib/rsvp/guestSearch.js` (see `conventions.md`).
    - Selecting a guest loads their whole party in a `ChoiceListBinary`, with a required Yes/No
      per member.
    - Next with anyone unanswered doesn't advance. It shows a white message and turns the
@@ -186,14 +198,12 @@ Firestore. Buttons are hidden (not disabled) when they don't apply.
 
 ## Not wired up
 
-These files exist but aren't routed or imported anywhere:
+- **Empty:** `pages/Gifts.js`, a planned registry page. It isn't routed or imported.
+- `FormCard.jsx` (an early step wrapper with "Step X of Y" and Back/Next), `SongInput.jsx` and
+  `InnerArchDiv.jsx` were deleted on 2026-11-30. All three were unused, and git history has them.
 
-- **Empty:** `pages/Gifts.js`, a planned registry page.
-- **Have content:** `reactComponents/FormCard.jsx`, `SongInput.jsx`,
-  `InnerArchDiv.jsx`.
-
-Don't assume any of these are part of the running app. The mobile hamburger menu is built into
-`reactComponents/Navbar.jsx`. There's no separate menu component.
+The mobile hamburger menu is built into `reactComponents/layout/Navbar.jsx`. There's no separate
+menu component.
 
 ## Config
 

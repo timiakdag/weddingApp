@@ -1,4 +1,4 @@
-import '../pages/Arch.css'
+import '../../pages/Arch.css'
 
 function ArchedTextBox({children, className=""}){
     return(<div className={`relative arch-bg min-h-[300px] lg:min-h-[500px] arch-container ${className}`}>

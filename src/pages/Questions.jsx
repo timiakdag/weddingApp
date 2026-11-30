@@ -1,5 +1,5 @@
-import ContentWrapper from '../reactComponents/ContentWrapper';
-import FAQItem from '../reactComponents/FAQItem';
+import ContentWrapper from '../reactComponents/layout/ContentWrapper';
+import FAQItem from '../reactComponents/shared/FAQItem';
 import {Link} from "react-router-dom"
 
 function Questions() {

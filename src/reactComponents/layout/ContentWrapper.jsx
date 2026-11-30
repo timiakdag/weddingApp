@@ -1,6 +1,6 @@
-import PageHeader from '../reactComponents/PageHeader';
-import InsideArchDiv from '../reactComponents/InsideArchDiv';
-import ArchedTextBox from "../reactComponents/ArchedTextBox";
+import PageHeader from './PageHeader';
+import InsideArchDiv from './InsideArchDiv';
+import ArchedTextBox from "./ArchedTextBox";
 
 function ContentWrapper({title,children}){
     return(<div className='w-full'>

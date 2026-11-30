@@ -3,7 +3,7 @@ import { Fragment } from "react";
 // A list of rows, each with a label and Yes/No buttons. Used for the RSVP party list.
 //
 // Presentational only: the parent owns the answers and decides which rows are invalid
-// (see pages/rsvpFormValidation.js). This component just displays that.
+// (see lib/rsvp/rsvpFormValidation.js). This component just displays that.
 //
 // Props:
 //  items          -> [{ id, label }]

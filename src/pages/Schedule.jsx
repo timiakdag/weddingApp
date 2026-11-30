@@ -1,4 +1,4 @@
-import ContentWrapper from "../reactComponents/ContentWrapper";
+import ContentWrapper from "../reactComponents/layout/ContentWrapper";
 
 
 function Schedule() {

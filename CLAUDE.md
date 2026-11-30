@@ -22,12 +22,21 @@ informational pages (schedule, our story, FAQ, accommodation).
   with `npm run lint`.
 - **Vitest 5** for unit tests (`*.test.js` next to the file under test). Run with `npm test`, or
   `npm run test:watch` to re-run on save. Both go through `scripts/vitest.mjs` (see Known gotchas).
+- **GitHub Actions CI** (`.github/workflows/ci.yml`): on every push and pull request, runs
+  `npm ci`, lint, `npm test` and `npm run build` on Node 26 (Ubuntu). It needs no secrets and
+  never deploys.
 - Installed but not yet used: `react-hook-form`, `zod`, `@hookform/resolvers`, `axios`. The RSVP
   form is managed with React's built-in `useReducer` and `useState`.
 
 ## Architecture
 
-- `src/pages/`: routed screens. `src/reactComponents/`: shared components and the RSVP sub-steps.
+- `src/pages/`: routed screens.
+- `src/reactComponents/`: components in three groups. `layout/` is the site shell (`Navbar`,
+  `ContentWrapper`, `PageHeader`, `InsideArchDiv`, `ArchedTextBox`). `shared/` holds reusable UI
+  (`ChoiceListBinary`, `FAQItem`). `rsvp/` holds the RSVP steps (`RsvpPage`, `DietPage`,
+  `SongPage`).
+- `src/lib/<feature>/`: non-UI logic grouped by feature, with its tests beside it (currently
+  `src/lib/rsvp/`: reducer, form validation, save rules, guest search).
 - Routes (`src/App.jsx`): `/` Home, `/schedule`, `/ourstory` (About), `/q+a` (Questions),
   `/accommodation`, `/rsvp`.
 - Informational pages share a layout through `ContentWrapper` (`PageHeader` + `InsideArchDiv` +
@@ -38,7 +47,7 @@ informational pages (schedule, our story, FAQ, accommodation).
 
 `src/pages/Rsvp.jsx` owns all form state and chooses the step to render. The response being built
 (`selectedGuest`, `partyMembers`, `additionalGuests`, `rsvpStatus`, `dietaryRequirements`,
-`songRequests`) lives in one `useReducer` defined in `src/pages/rsvpReducer.js`. `currentPage`,
+`songRequests`) lives in one `useReducer` defined in `src/lib/rsvp/rsvpReducer.js`. `currentPage`,
 `submitStatus`, `errorsShownFor` and the search text stay as `useState`.
 
 1. **Step 0, `RsvpPage`**: loads the full `invitations` collection once, searches it client-side,
@@ -81,9 +90,8 @@ mount when `import.meta.env.DEV` is true (`npm run dev`).
 
 ### Not yet wired up
 
-These files are on disk but not routed or imported: `pages/Gifts.js` (empty, a planned registry
-page), `reactComponents/FormCard.jsx`, `SongInput.jsx` and `InnerArchDiv.jsx`. The
-site navigation, including the mobile hamburger menu, is `reactComponents/Navbar.jsx`.
+`pages/Gifts.js` is on disk but not routed or imported (empty, a planned registry page). The site
+navigation, including the mobile hamburger menu, is `reactComponents/layout/Navbar.jsx`.
 Authentication is not active: `firebase.js` exports only `db`, so adding sign-in would start with
 initializing Firebase Auth there.
 
@@ -109,9 +117,13 @@ initializing Firebase Auth there.
 - **`ChoiceListBinary` is the reusable Yes/No list.** It's presentational: the parent passes
   `values`, `onChange`, `required`, `invalidIds` and `errorMessage`, and can add content under a
   row through the `renderAfterRow` render prop. It destructures named props.
-- **Search is tiered.** An exact normalized substring match against `lookupNames` runs first. Only
-  if it finds nothing does a Fuse.js fuzzy search run (threshold 0.35). Input is debounced 250 ms
-  through a `useRef` timer. Reuse this pattern for any other searchable list.
+- **Search is tiered**, in `src/lib/rsvp/guestSearch.js`. Tier 1 matches each normalized word
+  against the start of the `lookupNames` entries. Only if it finds nothing does a Fuse.js fuzzy
+  search run (threshold 0.35). `createGuestSearch(guests)` builds the index once and returns
+  `search(input)` → `{ status, guests }`. More than 5 matches gives `"tooMany"` with no names, and
+  the UI asks the guest to keep typing.
+  Input is debounced 250 ms through a `useRef` timer in `RsvpPage`, because the debounce is UI
+  timing and stays in the component. Reuse this split for any other searchable list.
 - **Styling is Tailwind first.** Use plain CSS only for shapes that utilities can't express well.
 - **Data shapes are documented in comments.** Firestore-backed components open with a comment
   describing their state and document shape, because the project has no TypeScript or prop-types.
@@ -134,9 +146,9 @@ initializing Firebase Auth there.
 
 ## Known gotchas
 
-- **Build before every deploy.** There's no CI, so `firebase deploy` publishes whatever is in
-  `dist/`. Skipping `npm run build` ships a stale site. Builds don't lint or test, so run
-  `npm run lint` and `npm test` as well.
+- **Build before every deploy.** Deploying is manual: `firebase deploy` publishes whatever is in
+  `dist/`, so skipping `npm run build` ships a stale site. Builds don't lint or test, so run
+  `npm run lint` and `npm test` as well. CI checks each push but never deploys.
 - **Run Vitest through `npm test`, not `npx vitest`.** Vitest 5.1 on Windows crashes every test
   file ("Cannot read properties of undefined (reading 'config')") when the working directory has a
   lowercase drive letter (`c:\`), as VS Code terminals do. Node loads Vitest's internals twice,

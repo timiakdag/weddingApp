@@ -3,6 +3,18 @@
 Match these in new code. If a pattern seems worth changing, propose the change for the whole
 project rather than breaking from it in one file.
 
+## Where files go
+
+- `src/pages/`: routed screens only (one per `<Route>`).
+- `src/reactComponents/layout/`: the site shell used across pages (navbar, page wrapper, arch frame).
+- `src/reactComponents/shared/`: reusable UI with generic props (`ChoiceListBinary`, `FAQItem`).
+- `src/reactComponents/<feature>/`: components that belong to one flow (`rsvp/`: the RSVP steps).
+- `src/lib/<feature>/`: plain JS logic with no JSX, grouped by feature, with each module's
+  `.test.js` beside it. RSVP logic is in `src/lib/rsvp/`. A new feature gets its own folder
+  (for example `src/lib/admin/`) instead of joining a shared grab-bag folder.
+- When moving files, use `git mv` so history follows them, and run `npm test`, `npm run lint` and
+  `npm run build` afterwards. A broken import fails the build, not lint.
+
 ## Grouped `props` object (RSVP flow only)
 
 Each RSVP step component (`RsvpPage`, `DietPage`, `SongPage`, `SongEntryBox`) takes a single
@@ -87,16 +99,32 @@ The RSVP rules are split by purpose into three plain modules, each with its own 
 
 ## Search: exact first, then fuzzy
 
-The guest search in `RsvpPage.jsx` runs in two tiers:
+The guest search lives in `src/lib/rsvp/guestSearch.js` (tested in `guestSearch.test.js`). It
+runs in two tiers:
 
-1. `tier1Search` normalizes the query (lowercases it and strips everything except letters and
-   spaces), splits it into tokens, and keeps guests whose `lookupNames` contain every token.
-2. If tier 1 finds nothing, `tier2Search` falls back to Fuse.js over `searchText`, `lookupNames`
-   and `fullName` (threshold 0.35, `ignoreLocation: true`).
+1. `tier1Search(guests, input)` normalizes the query (lowercases it and strips everything except
+   letters and spaces), splits it into tokens, and keeps guests where every token is the **start**
+   of one of their `lookupNames` ("al" finds "Alex", not "Sally"). Last and middle names work
+   because the import script stores each name part as its own entry. Keep that true if the
+   script changes.
+2. If tier 1 finds nothing, `tier2Search(fuse, input)` falls back to Fuse.js over `searchText`,
+   `lookupNames` and `fullName` (`FUSE_OPTIONS`: threshold 0.35, `ignoreLocation: true`).
 
-Input is debounced 250 ms using a `setTimeout` stored in a `useRef`, and the timer is cleared on
-unmount. Queries shorter than 2 characters return nothing. Use the same shape for any other
-searchable list.
+`createGuestSearch(guests)` builds the Fuse index once and returns `search(input)`, which trims
+the query and returns `{ status, guests }`:
+- `"tooShort"`: under `MIN_QUERY_LENGTH` (2).
+- `"noMatch"`: nobody matched.
+- `"tooMany"`: more than `MAX_RESULTS` (5) matches. No names are returned, and `RsvpPage` shows
+  "Keep typing your full name…". This stops someone from listing guests with short queries, and
+  the Cloud Function must keep the same rule.
+- `"found"`: 1–5 guests. `RsvpPage`
+memoizes it with `useMemo(..., [allGuests])`. `getPartyMembers(guests, partyIdentifier)` returns
+a party. `normalize` must stay in step with `normalize_text` in `csvFolder/csvUpload.py`, which
+builds `lookupNames`.
+
+What stays in the component is UI timing: input is debounced 250 ms using a `setTimeout` stored in
+a `useRef`, and the timer is cleared on unmount. For any other searchable list, put the matching
+rules in a plain module like this one and keep only the debounce in the component.
 
 ## Styling
 

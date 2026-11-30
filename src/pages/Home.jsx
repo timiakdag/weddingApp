@@ -3,8 +3,8 @@ import {AdvancedImage} from '@cloudinary/react';
 import {Cloudinary} from "@cloudinary/url-gen";
 import {fill} from '@cloudinary/url-gen/actions/resize';
 import './Arch.css'
-import PageHeader from "../reactComponents/PageHeader";
-import InsideArchDiv from "../reactComponents/InsideArchDiv";
+import PageHeader from "../reactComponents/layout/PageHeader";
+import InsideArchDiv from "../reactComponents/layout/InsideArchDiv";
 
 const CLOUD_NAME = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
 

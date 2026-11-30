@@ -7,7 +7,7 @@ import Schedule from './pages/Schedule';
 import Questions from './pages/Questions';
 import Accommodation from './pages/Accommodation';
 import {Routes, Route} from "react-router-dom";
-import Navbar from './reactComponents/Navbar';
+import Navbar from './reactComponents/layout/Navbar';
 import background from "./images/websitebackground.webp";
 import mobbackground from "./images/mobilebackground.webp";
 

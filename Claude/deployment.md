@@ -12,8 +12,11 @@ rewrites to `index.html`. That's what lets `react-router-dom` deep links and pag
 
 ## Build before deploy
 
-There's no CI connecting the build and deploy steps yet. GitHub Actions running lint, tests and
-build on each push is planned. `firebase deploy` uploads whatever is
+Deploying is manual. GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, lint, tests and
+a build on every push and pull request, but it never deploys. Check for a green ✓ on the commit
+before deploying. Its build has no `.env` files, so it only proves the code compiles; it isn't
+the build you deploy. Automating deploys would need a Firebase credential in GitHub Secrets, which
+hasn't been decided. `firebase deploy` uploads whatever is
 currently in `dist/`, so always build first:
 
 ```

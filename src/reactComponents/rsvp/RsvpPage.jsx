@@ -1,9 +1,9 @@
-import Fuse from "fuse.js";
 import { useMemo, useRef, useEffect, useState, useCallback } from "react";
-import {db} from "../firebase";
+import {db} from "../../firebase";
 import {collection,getDoc,getDocs, doc} from "firebase/firestore";
-import { additionalGuestId } from "../pages/rsvpReducer";
-import ChoiceListBinary from "./ChoiceListBinary";
+import { additionalGuestId } from "../../lib/rsvp/rsvpReducer";
+import { createGuestSearch, getPartyMembers, EMPTY_SEARCH } from "../../lib/rsvp/guestSearch";
+import ChoiceListBinary from "../shared/ChoiceListBinary";
 
 function RsvpPage({props}){
     const name = props.name;
@@ -20,7 +20,9 @@ function RsvpPage({props}){
 
     const timeoutRef = useRef(null);
 
-    const [results,setResults] = useState([]);
+    // searchResult -> { status, guests } from guestSearch.js. status is "tooShort" | "noMatch" |
+    //   "tooMany" | "found"; guests is only filled for "found".
+    const [searchResult,setSearchResult] = useState(EMPTY_SEARCH);
     const [allGuests,setAllGuests] = useState([]);
     const [loadingGuests,setLoadingGuests] = useState(partyMembers.length>0 ? false:true);
     // Derived, not stored: a party is on screen exactly when one has been loaded.
@@ -46,13 +48,8 @@ function RsvpPage({props}){
         console.error("Error loading RSVP:",err);
       }},[dispatch]);
 
-  const fuse = useMemo(() => {
-          return new Fuse(allGuests,{
-            keys: ["searchText","lookupNames","fullName"],
-            threshold: 0.35,
-            ignoreLocation: true
-          });
-        },[allGuests]);
+  // Rebuilt only when the guest list changes. The search rules live in lib/rsvp/guestSearch.js.
+  const searchGuests = useMemo(() => createGuestSearch(allGuests), [allGuests]);
   
   //load of all data
   useEffect(() => {
@@ -92,7 +89,7 @@ function RsvpPage({props}){
       return;
     }
 
-    const members = allGuests.filter(g => g.partyIdentifier === savedPartyIdentifier);
+    const members = getPartyMembers(allGuests, savedPartyIdentifier);
 
     if (members.length === 0) {
       return;
@@ -125,57 +122,13 @@ function RsvpPage({props}){
     }
 
     function runSearch(value) {
-      const inp = value.trim();
-      if (inp.length<2) {
-        setResults([]);
-        return;
-      }
-      const matches = searchGuests(inp);
-      setResults(matches);
-    }
-
-    function searchGuests(input) {
-        const tier1 = tier1Search(input);
-
-        // Strong Tier 1 match → use it immediately
-        if (tier1.length >= 1) {
-            return tier1;
-        }
-
-        // Otherwise fallback to fuzzy
-        return tier2Search(input);
-    }
-
-    function tier1Search(input) {
-      const query = normalize(input);
-      const tokens = query.split(" ").filter(Boolean);
-
-      if (!query) return [];
-
-      return allGuests.filter(g =>
-        tokens.every(t =>
-          g.lookupNames?.some(n => n.includes(t))
-        )
-      );
-    }
-
-    function tier2Search(input) {
-    if (!input || input.length < 2) return [];
-
-    return fuse.search(input).map(r => r.item);
-    } 
-
-    function normalize(str) {
-    return str
-      .toLowerCase()
-      .replace(/[^a-z\s]/g, "")
-      .trim();
+      setSearchResult(searchGuests(value));
     }
 
     function selectGuest(guest) {
     setName(guest.fullName);
-    setResults([]);
-    const members = allGuests.filter(g => g.partyIdentifier === guest.partyIdentifier);
+    setSearchResult(EMPTY_SEARCH);
+    const members = getPartyMembers(allGuests, guest.partyIdentifier);
     dispatch({ type: "partySelected", guest, members });
     loadExistingResponse(guest.partyIdentifier);
     }
@@ -205,7 +158,7 @@ function RsvpPage({props}){
     localStorage.removeItem("partyIdentifier");
 
     setName("");
-    setResults([]);
+    setSearchResult(EMPTY_SEARCH);
     dispatch({ type: "partyCleared" });
 }
 
@@ -231,9 +184,15 @@ return (
           placeholder="Enter your name"
         />
 
-        {results.length > 0 && (
+        {searchResult.status === "tooMany" && (
+          <p role="status" className="mt-2 text-white">
+            Keep typing your full name to narrow the search.
+          </p>
+        )}
+
+        {searchResult.status === "found" && (
           <ul className="border w-64 bg-white">
-            {results.map(g => (
+            {searchResult.guests.map(g => (
               <li
                 key={g.guestId}
                 onClick={() => selectGuest(g)}

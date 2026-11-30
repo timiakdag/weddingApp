@@ -1,14 +1,14 @@
 import { useReducer, useState } from "react";
 import {doc, setDoc, serverTimestamp} from "firebase/firestore";
 import { db } from "../firebase";
-import { rsvpReducer, initialRsvpState } from "./rsvpReducer";
-import { applyAttendanceRules } from "./rsvpSaveRules";
-import { getStepErrors, getFormErrors } from "./rsvpFormValidation";
-import RsvpPage from "../reactComponents/RsvpPage"
-import DietPage from "../reactComponents/DietPage";
-import SongPage from "../reactComponents/SongPage";
-import ArchedTextBox from '../reactComponents/ArchedTextBox';
-import InsideArchDiv from "../reactComponents/InsideArchDiv";
+import { rsvpReducer, initialRsvpState } from "../lib/rsvp/rsvpReducer";
+import { applyAttendanceRules } from "../lib/rsvp/rsvpSaveRules";
+import { getStepErrors, getFormErrors } from "../lib/rsvp/rsvpFormValidation";
+import RsvpPage from "../reactComponents/rsvp/RsvpPage"
+import DietPage from "../reactComponents/rsvp/DietPage";
+import SongPage from "../reactComponents/rsvp/SongPage";
+import ArchedTextBox from '../reactComponents/layout/ArchedTextBox';
+import InsideArchDiv from "../reactComponents/layout/InsideArchDiv";
 
 function Rsvp(){
     //:Doc variables:
