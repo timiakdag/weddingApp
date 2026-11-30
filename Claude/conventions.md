@@ -20,7 +20,7 @@ Callers pass `<RsvpPage props={{ name, setName, ... }} />`.
 
 Every other component destructures named props in the usual React style
 (`function PageHeader({ title, className })`): `PageHeader`, `FAQItem`, `InsideArchDiv`,
-`ArchedTextBox`, `ContentWrapper`. Use the grouped object only for new steps in the RSVP flow, and
+`ArchedTextBox`, `ContentWrapper`, `ChoiceListBinary`. Use the grouped object only for new steps in the RSVP flow, and
 plain destructured props everywhere else (for example `Gifts.js`). Moving the whole project to
 destructured props would be a deliberate refactor, not something to do piecemeal.
 
@@ -47,6 +47,43 @@ the tree.
   `sessionState`), compute it during render.
 
 Changing the response shape or its rules means updating `rsvpReducer.js` and its header comment.
+
+## Where RSVP rules go
+
+The RSVP rules are split by purpose into three plain modules, each with its own test file:
+
+| Rule is about... | Module | Example |
+|---|---|---|
+| Which guests exist, what was typed | `rsvpReducer.js` | A host's "no" removes their extra guests |
+| Whether the guest can leave a step | `rsvpFormValidation.js` | Every party member answers Yes or No |
+| What gets written to Firestore | `rsvpSaveRules.js` | No diet saved for a declined guest |
+
+- **Keep answers in state, filter on save.** Don't delete what the guest typed when they answer
+  "no", so changing back to "yes" restores it. `applyAttendanceRules` decides what's saved, so
+  data from any path (clicks, a restored old response, future imports) passes the same check.
+- **New RSVP answer:** if it's per guest (keyed by `guestId`), add its field to
+  `GUEST_ANSWER_FIELDS`. If it's for the whole party, add it to `PARTY_ANSWER_FIELDS` with its
+  empty value.
+- **New required field:** write a requirement `(rsvp) => { message, guestIds } | null`, add it to
+  the step's list in `STEP_REQUIREMENTS`, and let the step component display it. The component
+  decides how errors look; the module never knows about the UI.
+- **Errors show after an attempt, not before.** A step shows its errors only after a blocked Next
+  or Submit (`errorsShownFor` in `Rsvp.jsx`), then updates live.
+- **Required marks:** reuse `ChoiceListBinary` (`required`, `invalidIds`, `errorMessage`) for
+  Yes/No lists. Mark required inputs with an `aria-hidden` `*` and set `aria-required`, so the
+  meaning doesn't depend on the symbol or on colour alone. Error text is white (`text-white`) and
+  invalid button text red (`text-red-600`), because the page background is already red.
+
+## Tests
+
+- Vitest, with test files next to the module (`rsvpSaveRules.test.js`). Vitest finds every
+  `*.test.js`/`*.test.jsx`, so `npm test` runs them all. `npm test -- rsvpSaveRules` filters by
+  path, and `-t "name"` filters by test name.
+- Use `describe` blocks per action or rule.
+- Use fixture data only: made-up guests (`g1`, "Alex Test"), never real names or the database.
+  The repo is public, and tests must give the same result every run.
+- Put logic in plain modules so it can be tested without rendering. Components should stay thin.
+- Use `npm test`, not `npx vitest` (see the Windows wrapper in `architecture.md`).
 
 ## Search: exact first, then fuzzy
 
@@ -81,7 +118,8 @@ local testing doesn't start from stale state. Keep that guard if you add more pe
 
 ## Comments as data-shape documentation
 
-`Rsvp.jsx`, `rsvpReducer.js` and `DietPage.jsx` open with a comment block describing the shape of their state and the
+`Rsvp.jsx`, `rsvpReducer.js`, `rsvpSaveRules.js`, `rsvpFormValidation.js`, `ChoiceListBinary.jsx`
+and `DietPage.jsx` open with a comment block describing the shape of their state and the
 Firestore documents they use. The project has no TypeScript or prop-types, so add the same kind of
 comment to new Firestore-backed state.
 
@@ -98,5 +136,5 @@ environment checks, use `import.meta.env.DEV` / `.PROD` / `.MODE` rather than `p
 - Components and any file containing JSX are `.jsx`. Plain JS modules are `.js`. Vite rejects
   JSX in a `.js` file with "Unexpected JSX expression".
 - Leave the extension off imports (`import Rsvp from "./pages/Rsvp"`), as the existing code does.
-- Run `npm run lint` before building to deploy. Treat `react-hooks/exhaustive-deps` warnings
+- Run `npm run lint` and `npm test` before building to deploy. Treat `react-hooks/exhaustive-deps` warnings
   as real, and add the missing dependency rather than silencing the rule.

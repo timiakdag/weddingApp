@@ -1,0 +1,25 @@
+# CI: checks every push and pull request on a fresh Linux machine.
+# Lint, unit tests, then a production build. It never deploys; that stays manual (firebase deploy).
+# No secrets are needed: the build succeeds without the .env files, and this build is thrown away.
+name: CI
+
+on:
+  push:            # every push, to any branch
+  pull_request:    # and every pull request
+
+permissions:
+  contents: read   # the job can only read the repo, never push or change settings
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5        # copy the repo onto the runner
+      - uses: actions/setup-node@v5      # install Node
+        with:
+          node-version: 26               # same major version as local development
+          cache: npm                     # reuse downloaded packages between runs
+      - run: npm ci                      # clean install, exactly what's in package-lock.json
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

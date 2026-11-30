@@ -12,12 +12,14 @@ rewrites to `index.html`. That's what lets `react-router-dom` deep links and pag
 
 ## Build before deploy
 
-There's no CI connecting the build and deploy steps. `firebase deploy` uploads whatever is
+There's no CI connecting the build and deploy steps yet. GitHub Actions running lint, tests and
+build on each push is planned. `firebase deploy` uploads whatever is
 currently in `dist/`, so always build first:
 
 ```
 firebase use <prod|test>        # choose the target project
-npm run lint                    # builds don't lint, so check first
+npm run lint                    # builds don't lint or test, so check first
+npm test                        # unit tests (Vitest); stop if anything fails
 npm run build                   # production build; reads .env + .env.production
 # or, for the test project:
 npm run build:test              # vite build --mode test; reads .env + .env.test

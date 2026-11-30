@@ -3,8 +3,12 @@
 ## Folder layout
 
 - `src/pages/`: routed, top-level screens, one per `<Route>` in `App.jsx`.
-- `src/reactComponents/`: shared layout components plus the RSVP sub-steps. `RsvpPage`,
+- `src/reactComponents/`: shared components plus the RSVP sub-steps. `RsvpPage`,
   `DietPage` and `SongPage` are steps of one flow, not general-purpose components.
+  `ChoiceListBinary` is general-purpose.
+- `src/pages/rsvp*.js`: the RSVP logic as plain modules (reducer, form validation, save rules),
+  each with a `.test.js` beside it.
+- `scripts/`: Node helper scripts (currently the Vitest wrapper).
 - `src/images/`: background images bundled by Vite (output with hashed names in `dist/assets/`).
   Carousel photos are served from Cloudinary instead (see Home below).
 - `src/firebase.js`: Firebase app initialization. Exports `db` (Firestore) only.
@@ -27,8 +31,16 @@
   `*.config.js` files. Builds don't run it, so use `npm run lint`.
 - Config files that use `import`/`export` are `.mjs`, because `package.json` has no
   `"type": "module"`. Tailwind and PostCSS configs stay CommonJS `.js`.
-- No test runner. The CRA Jest setup was removed during the migration. Vitest would be the
-  natural choice, and `rsvpReducer.js` is the easiest first target.
+- **Vitest** (`npm test` runs once, `npm run test:watch` re-runs on save). Test files sit next to
+  the module they test: `rsvpReducer.test.js`, `rsvpSaveRules.test.js`,
+  `rsvpFormValidation.test.js`. All are pure-function unit tests with fixture data; there are no
+  component tests yet, which would need jsdom and React Testing Library. Vitest reads
+  `vite.config.mjs`; there's no separate Vitest config.
+- **`scripts/vitest.mjs`** wraps the Vitest CLI to work around a Windows bug. With a lowercase
+  drive letter in the working directory (`c:\`, how VS Code opens this workspace), Node loads
+  Vitest's internals under two path spellings. The test file then gets a copy whose runner was
+  never set, and every file fails with `reading 'config'`. The wrapper uppercases the drive letter
+  for both the working directory and the CLI path. ESLint gives `scripts/**/*.mjs` Node globals.
 
 ## Routing (`src/App.jsx`)
 
@@ -72,35 +84,82 @@ An image carousel served by Cloudinary:
   of `selectedGuest`, `partyMembers`, `additionalGuests`, `rsvpStatus`, `dietaryRequirements` and
   `songRequests`. Actions: `partySelected`, `responseLoaded`, `partyCleared`, `guestStatusSet`,
   `additionalGuestNamed`, `dietChanged`, `songAdded`, `songRemoved`. The reducer enforces the
-  rules that span fields, and `responseLoaded` ignores a response for a party that is no longer
-  selected.
-- **`useState`**: `name` (search text), `currentPage`, and
+  rules about which guests exist (a host's "no" removes their extra guests), and
+  `responseLoaded` ignores a response for a party that is no longer selected. It does **not**
+  clear a declined guest's own answers, and it restores saved responses as-is. Both are left to
+  the save rules.
+- **`useState`**: `name` (search text), `currentPage`, `errorsShownFor` (the
+  `partyIdentifier:page` key where Next or Submit was blocked), and
   `submitStatus` (`"idle" | "submitting" | "success" | "error"`).
-- **Derived on each render**: in `Rsvp.jsx`, `everyone` (party members plus named extra guests,
-  saved as `partyMembers`) and `attendees` (the subset with `rsvpStatus` "yes", one diet page
-  each). In `RsvpPage.jsx`, `sessionState` (`"party"` when `partyMembers` is non-empty,
-  otherwise `"search"`).
+- **Derived on each render**:
+  - In `Rsvp.jsx`:
+    - `everyone`: party members plus named extra guests, saved as `partyMembers`.
+    - `attendees`: the subset with `rsvpStatus` "yes", one diet page each.
+    - `stepKind`: `"party"`, `"diet"` or `"songs"`.
+    - `stepErrors`: `getStepErrors(stepKind, rsvp)`.
+    - `showStepErrors`: `errorsShownFor` matches the current step, so errors reset on any step or
+      party change without reset code.
+    - `lastPage`: the song page, or 0 when everyone answered and nobody attends.
+  - In `RsvpPage.jsx`, `sessionState`: `"party"` when `partyMembers` is non-empty, otherwise
+    `"search"`.
 
 `RsvpPage` and `SongPage` receive `dispatch`. `DietPage` receives an `onDietaryChange` callback.
+`RsvpPage` also receives `stepErrors` and `showStepErrors`.
+
+### Rules modules
+
+- **`rsvpFormValidation.js`** (form UI): `STEP_REQUIREMENTS` maps each step kind to a list of
+  requirement functions `(rsvp) => { message, guestIds } | null`. `getStepErrors(stepKind, rsvp)`
+  gates Next, and `getFormErrors(rsvp)` (every step) gates Submit. An unknown step kind throws.
+  Today the only requirement is `allMembersAnswered` on `party`. Extra guests are exempt, because
+  naming one is their answer.
+- **`rsvpSaveRules.js`** (Firestore): `applyAttendanceRules(rsvp)` returns a copy for saving.
+  Per-guest fields (`GUEST_ANSWER_FIELDS`, currently `dietaryRequirements`) keep only attending
+  guests. Party fields (`PARTY_ANSWER_FIELDS`, currently `songRequests`) reset to empty when
+  `anyoneAttending` is false. Because every save passes through it, stale data from older
+  responses can't be resaved.
+
+### `ChoiceListBinary` (`src/reactComponents/ChoiceListBinary.jsx`)
+
+A reusable list of labelled Yes/No rows, built for the party list and intended for future
+required Yes/No lists.
+- **Props:** `items` (`[{ id, label }]`), `values`, `onChange(id, value)`, `required` (a `*` on
+  every row), `invalidIds` (red Yes/No text), `errorMessage` (white text under the list), and
+  `renderAfterRow(id)`.
+- **Render prop:** `RsvpPage` uses `renderAfterRow` for the extra-guest name inputs, so the
+  component knows nothing about extra guests.
+- **Accessibility:** each row is a `radiogroup` with `aria-required`/`aria-invalid`. The `*` is
+  `aria-hidden`.
+- **Grid:** `grid-cols-[1fr_auto]` keeps the button column aligned.
 
 `getCurrentPage()` picks the step to render:
 
 1. **Page 0, `RsvpPage`**: guest lookup.
    - Loads the entire `invitations` collection once on mount, then searches it client-side (see
      `conventions.md`).
-   - Selecting a guest loads their whole party, with yes/no buttons per member.
-   - The party list uses a `grid-cols-[1fr_auto]` layout so the button columns line up whatever
-     the name length.
+   - Selecting a guest loads their whole party in a `ChoiceListBinary`, with a required Yes/No
+     per member.
+   - Next with anyone unanswered doesn't advance. It shows a white message and turns the
+     unanswered rows' Yes/No text red.
    - "Change Guest" resets the selection and clears all form state.
 2. **Pages 1..N, `DietPage`**: one page per entry in `attendees` (guests answering "yes",
    including named extra guests), with free-text dietary requirements. The guest is found by
-   `dietIndex = currentPage - 1`. Answering "no" also clears that guest's dietary entry.
+   `dietIndex = currentPage - 1`. A guest who changes to "no" keeps their entry in state (it comes
+   back if they change to "yes"), but it isn't saved.
 3. **Last page, `SongPage`**: "play" and "don't play" lists, each with an artist + title input
    (`SongEntryBox`). Backed by `songRequests: { yes: [], no: [] }`.
 
-The Back, Next and Submit buttons are hidden (not disabled) when they don't apply.
+When everyone has answered and nobody attends, the form ends at page 0 (`lastPage`), and Submit
+appears there.
 
-**Submission** (`handleSubmit` in `Rsvp.jsx`):
+The Back, Next and Submit buttons are one row owned by `Rsvp.jsx`, inside the `<form>` and below
+whichever step is rendered. The step components have no buttons of their own and never call
+Firestore. Buttons are hidden (not disabled) when they don't apply.
+
+**Submission** (`handleSubmit` in `Rsvp.jsx`, the only place `setDoc` runs):
+- `getFormErrors(rsvp)` must be empty. Otherwise the errors are shown and nothing is saved.
+- The payload's `rsvpStatus`, `dietaryRequirements` and `songRequests` come from
+  `applyAttendanceRules(rsvp)`.
 - `setDoc` writes one document to `responses/{partyIdentifier}`, so a resubmission overwrites
   instead of duplicating.
 - On success, the component shows a thank-you screen. On failure, it shows an error screen.

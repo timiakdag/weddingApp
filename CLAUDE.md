@@ -19,7 +19,9 @@ informational pages (schedule, our story, FAQ, accommodation).
   in `src/pages/Home.jsx`, configured via `VITE_CLOUDINARY_CLOUD_NAME`.
 - **Fuse.js** for fuzzy guest-name search.
 - **ESLint 10** (flat config in `eslint.config.mjs`) with `eslint-plugin-react-hooks`. Run it
-  with `npm run lint`. There is no test runner yet.
+  with `npm run lint`.
+- **Vitest 5** for unit tests (`*.test.js` next to the file under test). Run with `npm test`, or
+  `npm run test:watch` to re-run on save. Both go through `scripts/vitest.mjs` (see Known gotchas).
 - Installed but not yet used: `react-hook-form`, `zod`, `@hookform/resolvers`, `axios`. The RSVP
   form is managed with React's built-in `useReducer` and `useState`.
 
@@ -37,16 +39,31 @@ informational pages (schedule, our story, FAQ, accommodation).
 `src/pages/Rsvp.jsx` owns all form state and chooses the step to render. The response being built
 (`selectedGuest`, `partyMembers`, `additionalGuests`, `rsvpStatus`, `dietaryRequirements`,
 `songRequests`) lives in one `useReducer` defined in `src/pages/rsvpReducer.js`. `currentPage`,
-`submitStatus` and the search text stay as `useState`.
+`submitStatus`, `errorsShownFor` and the search text stay as `useState`.
 
 1. **Step 0, `RsvpPage`**: loads the full `invitations` collection once, searches it client-side,
-   then shows the matched party with yes/no buttons for each member.
+   then shows the matched party in a `ChoiceListBinary` (required Yes/No for each member).
 2. **Steps 1..N, `DietPage`**: one step per attending guest (`rsvpStatus` "yes", including named
    extra guests), with a free-text dietary field.
 3. **Final step, `SongPage`**: "play" and "don't play" lists of `{ artist, title }`.
 
-On submit, `setDoc` writes a single document to `responses/{partyIdentifier}`, so resubmitting
-overwrites the previous response instead of duplicating it. `partyIdentifier` is cached in
+If everyone answers and nobody is attending, the form ends at step 0, which shows Submit instead of
+Next. The Back, Next and Submit buttons are one row in `Rsvp.jsx`, under whichever step is shown.
+
+Three modules hold the RSVP rules, each with one job:
+
+- `rsvpReducer.js`: which guests exist and what was typed. The form state keeps a declined
+  guest's answers, so changing No back to Yes restores them.
+- `rsvpFormValidation.js`: whether the guest can leave a step. `STEP_REQUIREMENTS` maps each step
+  kind (`party`, `diet`, `songs`) to requirement functions that return `{ message, guestIds }`
+  errors. Errors appear only after a blocked Next or Submit. Submit checks every step.
+- `rsvpSaveRules.js`: what is written to Firestore. `applyAttendanceRules` keeps per-guest answers
+  (`GUEST_ANSWER_FIELDS`) only for attending guests, and party answers (`PARTY_ANSWER_FIELDS`,
+  such as `songRequests`) only if anyone attends.
+
+On submit, `setDoc` writes `applyAttendanceRules(rsvp)` as a single document to
+`responses/{partyIdentifier}`, so resubmitting overwrites the previous response instead of
+duplicating it. `partyIdentifier` is cached in
 `localStorage` so a returning guest's party and earlier answers reload. That cache is cleared on
 mount when `import.meta.env.DEV` is true (`npm run dev`).
 
@@ -85,6 +102,13 @@ initializing Firebase Auth there.
   `rsvpReducer.js` as named actions. Independent UI values (`currentPage`, search results, text
   inputs) use `useState`. Derive a value instead of storing it when it can be computed, as with
   `attendees` and `sessionState`.
+- **Rules live in plain modules, not components.** Shape rules go in the reducer, step
+  requirements in `rsvpFormValidation.js`, and save rules in `rsvpSaveRules.js`. A new required
+  field is a requirement function added to `STEP_REQUIREMENTS`. A new RSVP answer is one entry in
+  `GUEST_ANSWER_FIELDS` or `PARTY_ANSWER_FIELDS`. Each comes with a unit test.
+- **`ChoiceListBinary` is the reusable Yes/No list.** It's presentational: the parent passes
+  `values`, `onChange`, `required`, `invalidIds` and `errorMessage`, and can add content under a
+  row through the `renderAfterRow` render prop. It destructures named props.
 - **Search is tiered.** An exact normalized substring match against `lookupNames` runs first. Only
   if it finds nothing does a Fuse.js fuzzy search run (threshold 0.35). Input is debounced 250 ms
   through a `useRef` timer. Reuse this pattern for any other searchable list.
@@ -101,7 +125,8 @@ initializing Firebase Auth there.
   that prefix for a server-side secret.
 - Scripts: `npm run dev` (dev server on port 5173; `npm start` is an alias), `npm run build`
   (production, uses `.env.production`), `npm run build:test` (`vite build --mode test`, uses
-  `.env.test`), `npm run preview` (serves the last build locally), `npm run lint`.
+  `.env.test`), `npm run preview` (serves the last build locally), `npm run lint`, `npm test`
+  (runs once), `npm run test:watch`.
 - Firebase aliases in `.firebaserc` are `prod` and `test`. `firebase.json` serves `dist/` as a
   SPA, rewriting all routes to `index.html`.
 - Deploy steps: `firebase use <prod|test>`, then `npm run build` (or `npm run build:test`), then
@@ -110,8 +135,13 @@ initializing Firebase Auth there.
 ## Known gotchas
 
 - **Build before every deploy.** There's no CI, so `firebase deploy` publishes whatever is in
-  `dist/`. Skipping `npm run build` ships a stale site. Builds don't lint, so run `npm run lint`
-  as well.
+  `dist/`. Skipping `npm run build` ships a stale site. Builds don't lint or test, so run
+  `npm run lint` and `npm test` as well.
+- **Run Vitest through `npm test`, not `npx vitest`.** Vitest 5.1 on Windows crashes every test
+  file ("Cannot read properties of undefined (reading 'config')") when the working directory has a
+  lowercase drive letter (`c:\`), as VS Code terminals do. Node loads Vitest's internals twice,
+  under two spellings of the same path. `scripts/vitest.mjs` uppercases the drive letter before
+  starting Vitest. Delete it once `npx vitest run` works from a `c:\` terminal.
 - **Firestore rules are permissive by design.** `invitations` is client read-only. `responses`
   allows any client to create, update and read any document. The only protection is that the
   document ID is an unguessable UUID. This is an accepted tradeoff for a low-stakes RSVP site.

@@ -19,6 +19,7 @@ code, and keeping project notes up to date.
 - **Firebase**: Firestore for data, Firebase Hosting with separate test and production projects
 - **Cloudinary** for hosting and resizing the home page photos
 - **Fuse.js** for fuzzy name search
+- **Vitest** for unit tests of the RSVP logic
 
 ## Learning
 
@@ -76,4 +77,5 @@ changes against test data before deploying to the real site.
    `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`) and
    `VITE_CLOUDINARY_CLOUD_NAME`.
 3. `npm run dev`, then open http://localhost:5173
-4. `npm run lint` to check the code, `npm run build` for a production build in `dist/`
+4. `npm run lint` to check the code, `npm test` to run the unit tests, `npm run build` for a
+   production build in `dist/`
