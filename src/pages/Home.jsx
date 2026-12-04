@@ -8,6 +8,11 @@ import InsideArchDiv from "../reactComponents/layout/InsideArchDiv";
 
 const CLOUD_NAME = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
 
+// Set in .env.development (made-up values) and .env.production (the real ones). Left out of
+// .env.test, so the public showcase build doesn't contain them; each line only shows when set.
+const WEDDING_DATE = import.meta.env.VITE_WEDDING_DATE;
+const WEDDING_VENUE = import.meta.env.VITE_WEDDING_VENUE;
+
 
 const cld = new Cloudinary({
     cloud: {
@@ -66,10 +71,12 @@ function Home() {
                         />
                     ))}
                 </InsideArchDiv>
-                <div className="text-1xl lg:text-3xl text-center pt-4">
-                    <h1>September 18, 2027</h1>
-                    <h1>Gunstock Mountain Resort</h1>
-                </div>
+                {(WEDDING_DATE || WEDDING_VENUE) && (
+                    <div className="text-1xl lg:text-3xl text-center pt-4">
+                        {WEDDING_DATE && <h1>{WEDDING_DATE}</h1>}
+                        {WEDDING_VENUE && <h1>{WEDDING_VENUE}</h1>}
+                    </div>
+                )}
                 
             </div>);
 }
