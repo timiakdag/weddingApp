@@ -2,9 +2,8 @@
 import { lazy, Suspense } from 'react';
 import './App.css';
 import Home from "./pages/Home";
-import About from './pages/About';
+import EditableTextPage from './pages/EditableTextPage';
 import Rsvp from './pages/Rsvp';
-import Schedule from './pages/Schedule';
 import Questions from './pages/Questions';
 import Accommodation from './pages/Accommodation';
 import {Routes, Route} from "react-router-dom";
@@ -19,8 +18,8 @@ function App() {
     <SiteFrame>
       <Routes>
         <Route path="/" element={<Home />} />
-        <Route path="/schedule" element={<Schedule />} />
-        <Route path="/ourstory" element={<About />} />
+        <Route path="/schedule" element={<EditableTextPage pageId="schedule" />} />
+        <Route path="/ourstory" element={<EditableTextPage pageId="ourStory" />} />
         <Route path="/q+a" element={<Questions />} />
         <Route path="/accommodation" element={<Accommodation />} />
         <Route path="/rsvp" element={<Rsvp />} />

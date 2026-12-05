@@ -223,8 +223,8 @@ function Rsvp(){
     return(<div className="text-center mb-4 w-full max-w-xs lg:max-w-lg">
             <h1 className="text-3xl text-center">Rsvp</h1>
             <InsideArchDiv>
-              <ArchedTextBox>
-                
+              <ArchedTextBox className="min-h-[300px] lg:min-h-[500px]">
+
               <form onSubmit={handleSubmit} className="w-full max-w-md  min-h-[500px] max-h-[600px] flex flex-col gap-6">
               <div className="flex-1 overflow-y-auto">
                 <div className="mt-4 p-3 w-full">
