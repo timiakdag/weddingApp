@@ -2,7 +2,8 @@
 
 A wedding website with a guest RSVP flow. Guests look themselves up by name, RSVP for every member
 of their party, record dietary requirements, and submit song requests. The rest of the site is
-informational pages (schedule, our story, FAQ, accommodation).
+informational pages (schedule, our story, FAQ, accommodation). A hidden `/admin` page lets approved
+Google accounts edit the Our Story and Schedule text.
 
 ## Tech stack
 
@@ -13,8 +14,13 @@ informational pages (schedule, our story, FAQ, accommodation).
 - **Tailwind CSS 3** utility classes in JSX, run through PostCSS (`postcss.config.js`). Plain CSS files (`App.css`, `pages/Arch.css`,
   `pages/ArchedText.css`, `pages/Home.css`) cover the decorative arch shapes that are awkward to
   express as utilities.
-- **Firebase**: Firestore is the datastore (`src/firebase.js` exports `db`). Firebase Hosting
-  serves the site, with separate prod and test projects.
+- **Firebase**: Firestore is the datastore (`src/firebase.js` exports `app` and `db`). Firebase
+  Auth (Google sign-in) is used only by the admin page (`src/lib/admin/adminAuth.js`). Firebase
+  Hosting serves the site, with separate prod and test projects.
+- **TanStack Query** (`@tanstack/react-query`) caches the editable page text. `src/index.jsx`
+  creates the `QueryClient` and prefetches the text at startup.
+- **react-markdown** with **remark-breaks** renders the editable page text
+  (`reactComponents/shared/MarkdownContent.jsx`). Raw HTML is not rendered.
 - **Cloudinary** (`@cloudinary/react`, `@cloudinary/url-gen`) serves the home-page image carousel
   in `src/pages/Home.jsx`, configured via `VITE_CLOUDINARY_CLOUD_NAME`.
 - **Fuse.js** for fuzzy guest-name search.
@@ -31,17 +37,41 @@ informational pages (schedule, our story, FAQ, accommodation).
 ## Architecture
 
 - `src/pages/`: routed screens.
-- `src/reactComponents/`: components in three groups. `layout/` is the site shell (`Navbar`,
-  `ContentWrapper`, `PageHeader`, `InsideArchDiv`, `ArchedTextBox`). `shared/` holds reusable UI
-  (`ChoiceListBinary`, `FAQItem`). `rsvp/` holds the RSVP steps (`RsvpPage`, `DietPage`,
-  `SongPage`).
-- `src/lib/<feature>/`: non-UI logic grouped by feature, with its tests beside it (currently
-  `src/lib/rsvp/`: reducer, form validation, save rules, guest search).
-- Routes (`src/App.jsx`): `/` Home, `/schedule`, `/ourstory` (About), `/q+a` (Questions),
-  `/accommodation`, `/rsvp`.
-- Informational pages share a layout through `ContentWrapper` (`PageHeader` + `InsideArchDiv` +
-  `ArchedTextBox`).
-- `App.jsx` swaps the desktop and mobile background images with Tailwind responsive classes.
+- `src/reactComponents/`: components in four groups.
+  - `layout/` is the site shell: `SiteFrame`, `Navbar`, `ContentWrapper`, `PageHeader`,
+    `InsideArchDiv`, `ArchedTextBox`.
+  - `shared/` holds reusable UI: `ChoiceListBinary`, `FAQItem`, `MarkdownContent`, `Modal`.
+  - `rsvp/` holds the RSVP steps: `RsvpPage`, `DietPage`, `SongPage`.
+  - `admin/` holds the admin editor's pieces: `SignInPanel`, `EditorFooter`, `FormatHelp`.
+- `src/lib/<feature>/`: non-UI logic grouped by feature, with its tests beside it:
+  - `rsvp/`: reducer, form validation, save rules, guest search.
+  - `content/`: editable page text and its registry.
+  - `admin/`: sign-in and the admin check.
+- Routes (`src/App.jsx`):
+  - `/` Home
+  - `/schedule` and `/ourstory`: both `EditableTextPage`, with a different `pageId`
+  - `/q+a` Questions
+  - `/accommodation`
+  - `/rsvp`
+  - `/admin`: lazy-loaded, and not in the Navbar
+
+### Page layout
+
+`SiteFrame` wraps every route. It draws the background (one image on desktop; on smaller screens
+two stacked copies, the lower one flipped), the Navbar, and a content row. The frame is exactly
+one window tall (`h-dvh`), so the page itself never scrolls and the background never stretches.
+
+Content must stay inside the background's arch. Pages use one of two modes:
+
+- **Image mode (Home):** `InsideArchDiv` with a fixed size and `arch-clip` (`pages/Arch.css`),
+  which clips the photo carousel to the arch shape. It never scrolls.
+- **Text mode (every other guest page):**
+  - `<InsideArchDiv fill>` takes the height left under the title, and stops above the bottom
+    flowers (`pb-[12dvh]` below `lg`).
+  - Inside it, `ArchedTextBox` is the scroll area: content is top-aligned, fades out at the top
+    and bottom edges, and has a thin white scrollbar.
+  - `ContentWrapper` combines the title with these two pieces for text pages.
+  - RSVP uses the pieces directly, so its button row can sit below the scroll area.
 
 ### RSVP flow
 
@@ -56,8 +86,17 @@ informational pages (schedule, our story, FAQ, accommodation).
    extra guests), with a free-text dietary field.
 3. **Final step, `SongPage`**: "play" and "don't play" lists of `{ artist, title }`.
 
-If everyone answers and nobody is attending, the form ends at step 0, which shows Submit instead of
-Next. The Back, Next and Submit buttons are one row in `Rsvp.jsx`, under whichever step is shown.
+If everyone answers and nobody is attending, the form ends at step 0, which is then the last step.
+
+The Back, Next and Submit buttons are one row in `Rsvp.jsx`, below the scrolling step, so they
+never scroll out of view. All three show on every step, and each is disabled where it doesn't
+apply:
+- Back on the first step
+- Next on the last step
+- Submit before the last step
+
+Missing required answers don't disable anything: Next and Submit stay clickable, and are blocked
+with error messages.
 
 Three modules hold the RSVP rules, each with one job:
 
@@ -87,13 +126,33 @@ mount when `import.meta.env.DEV` is true (`npm run dev`).
   a party named (up to each guest's `allowedGuests`). These are flagged
   `isAdditionalGuest: true` with a `hostGuestId`, and have the deterministic ID
   `<hostGuestId>-guest-<i>`. A named extra guest is recorded as attending.
+- `pageContent`: one document per editable page, keyed by page id (`ourStory`, `schedule`).
+  Fields: `body` (Markdown), `updatedAt`, and `updatedBy` (the admin's email). Anyone can read it;
+  only admins can write.
+- `adminCheck`: holds no documents. The admin page reads `adminCheck/probe` right after sign-in,
+  and the security rules allow that only for admins.
+
+### Editable page text and `/admin`
+
+- **Registry:** `src/lib/content/pages/` has one file per editable page, holding
+  `{ title, fallback }`. `pages/index.js` lists them as `PAGE_CONTENT`. The fallback is shown
+  until an admin has saved text.
+- **Data layer:** `pageContent.js` loads, saves and resolves the text (`resolveBody` falls back
+  when nothing is saved).
+- **Cache:** `usePageContent(pageId)` reads the cached collection (`pageContentQuery`, fetched
+  once per tab).
+- **Pages:** `EditableTextPage` renders any plain-text page by `pageId`. A page with structure
+  (such as the Q+A boxes) needs its own component and editor.
+- **The admin page:** `src/pages/Admin.jsx` signs in with Google, then checks for admin access.
+  A non-admin is signed straight back out. It edits the text in a textarea, with formatting help
+  and a full-screen preview drawn inside a second `SiteFrame`, and saves it to `pageContent`.
+  The admin page refetches before editing, and a save invalidates the cache.
+- **Security:** hiding the route is not security. The Firestore rules decide who can write.
 
 ### Not yet wired up
 
 `pages/Gifts.js` is on disk but not routed or imported (empty, a planned registry page). The site
 navigation, including the mobile hamburger menu, is `reactComponents/layout/Navbar.jsx`.
-Authentication is not active: `firebase.js` exports only `db`, so adding sign-in would start with
-initializing Firebase Auth there.
 
 ## Conventions
 
@@ -125,6 +184,14 @@ initializing Firebase Auth there.
   Input is debounced 250 ms through a `useRef` timer in `RsvpPage`, because the debounce is UI
   timing and stays in the component. Reuse this split for any other searchable list.
 - **Styling is Tailwind first.** Use plain CSS only for shapes that utilities can't express well.
+- **Arch rules live in the layout components, not in pages.**
+  - A new text page uses `ContentWrapper`, or `<InsideArchDiv fill>` + `ArchedTextBox` when it
+    needs extra rows (as RSVP does).
+  - Don't add pixel heights or a page's own scroll box.
+  - Home's image mode is the one exception.
+- **A new editable plain-text page** is a file in `src/lib/content/pages/`, an entry in
+  `pages/index.js`, and a route to `<EditableTextPage pageId="..." />`. The Firestore rules
+  already cover any page id.
 - **Data shapes are documented in comments.** Firestore-backed components open with a comment
   describing their state and document shape, because the project has no TypeScript or prop-types.
 
@@ -133,8 +200,10 @@ initializing Firebase Auth there.
 - Environment variables use Vite's `.env` files (`.env`, `.env.development`, `.env.production`,
   `.env.test`, all gitignored). Only variables prefixed `VITE_` reach the app, through
   `import.meta.env`. Required: `VITE_FIREBASE_*` (see `src/firebase.js`) and
-  `VITE_CLOUDINARY_CLOUD_NAME`. Every `VITE_` value is visible in the public bundle, so never use
-  that prefix for a server-side secret.
+  `VITE_CLOUDINARY_CLOUD_NAME`. Optional: `VITE_WEDDING_DATE` and `VITE_WEDDING_VENUE`. Home shows
+  them only when they're set; they're left out of `.env.test`, so the test site doesn't show them.
+  Every `VITE_` value is visible in the public bundle, so never use that prefix for a server-side
+  secret.
 - Scripts: `npm run dev` (dev server on port 5173; `npm start` is an alias), `npm run build`
   (production, uses `.env.production`), `npm run build:test` (`vite build --mode test`, uses
   `.env.test`), `npm run preview` (serves the last build locally), `npm run lint`, `npm test`
@@ -155,10 +224,21 @@ initializing Firebase Auth there.
   under two spellings of the same path. `scripts/vitest.mjs` uppercases the drive letter before
   starting Vitest. Delete it once `npx vitest run` works from a `c:\` terminal.
 - **Firestore rules are permissive by design.** `invitations` is client read-only. `responses`
-  allows any client to create, update and read any document. The only protection is that the
-  document ID is an unguessable UUID. This is an accepted tradeoff for a low-stakes RSVP site.
-  Discuss it before tightening, because stricter ownership checks would need Firebase Auth or
-  App Check.
+  allows any client to create, update and read any document by its ID, but not to list the
+  collection or delete. The only protection is that the document ID is an unguessable UUID. This
+  is an accepted tradeoff for a low-stakes RSVP site. Discuss it before tightening, because
+  stricter ownership checks would need guest sign-in or App Check.
+- **Security rules live only in the Firebase console**, not in the repo. The admin email list is
+  in an `isAdmin()` function there (see `Claude/firestore-schema.md`, which uses placeholder
+  emails). Publish rule changes to the test project first, and to prod before deploying code that
+  needs them.
+- **The console warning "Cross-Origin-Opener-Policy policy would block the window.closed call"
+  on admin sign-in is harmless.**
+  - **Cause:** Firebase's pop-up sign-in checks whether the pop-up has closed, and Google's
+    sign-in page blocks that check with its own security header.
+  - **Effect:** sign-in still completes, and our code can't prevent the warning.
+  - **Not worth switching to redirect sign-in:** that needs more setup and brings its own
+    problems with browser storage.
 - **The dev-mode `localStorage` clear** in the RSVP flow is intentional. Keep the
   `import.meta.env.DEV` guard if you add more persisted state. Because of it, the returning-guest
   restore only runs in a build (`npm run build:test`, then `npm run preview`).

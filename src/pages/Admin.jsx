@@ -228,9 +228,17 @@ function Admin() {
         fullScreen
       >
         {/* The same frame as the real site (background, Navbar, spacing), at full window size, so
-            the text lands exactly where it will on the page. inert makes everything inside
-            unclickable and unfocusable, so preview links can't navigate away from the draft. */}
-        <div inert>
+            the text lands exactly where it will on the page.
+            Clicks are swallowed in the capture phase (before they reach anything inside), so
+            Navbar and Markdown links, and the hamburger, do nothing and can't navigate away from
+            the draft. Not `inert`: that would also block the mouse wheel, and long text couldn't
+            be scrolled inside the arch. */}
+        <div
+          onClickCapture={e => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+        >
           <SiteFrame>
             <ContentWrapper title={PAGE_CONTENT[pageId].title}>
               <MarkdownContent markdown={text} />

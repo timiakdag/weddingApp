@@ -8,10 +8,12 @@ project rather than breaking from it in one file.
 - `src/pages/`: routed screens only (one per `<Route>`).
 - `src/reactComponents/layout/`: the site shell used across pages (navbar, page wrapper, arch frame).
 - `src/reactComponents/shared/`: reusable UI with generic props (`ChoiceListBinary`, `FAQItem`).
-- `src/reactComponents/<feature>/`: components that belong to one flow (`rsvp/`: the RSVP steps).
+- `src/reactComponents/<feature>/`: components that belong to one flow (`rsvp/`: the RSVP steps;
+  `admin/`: the admin editor's pieces).
 - `src/lib/<feature>/`: plain JS logic with no JSX, grouped by feature, with each module's
-  `.test.js` beside it. RSVP logic is in `src/lib/rsvp/`. A new feature gets its own folder
-  (for example `src/lib/admin/`) instead of joining a shared grab-bag folder.
+  `.test.js` beside it (`rsvp/`, `content/`, `admin/`). A new feature gets its own folder instead
+  of joining a shared grab-bag folder. A hook that only wraps a feature's data layer
+  (`usePageContent.js`) can live there too.
 - When moving files, use `git mv` so history follows them, and run `npm test`, `npm run lint` and
   `npm run build` afterwards. A broken import fails the build, not lint.
 
@@ -32,7 +34,8 @@ Callers pass `<RsvpPage props={{ name, setName, ... }} />`.
 
 Every other component destructures named props in the usual React style
 (`function PageHeader({ title, className })`): `PageHeader`, `FAQItem`, `InsideArchDiv`,
-`ArchedTextBox`, `ContentWrapper`, `ChoiceListBinary`. Use the grouped object only for new steps in the RSVP flow, and
+`ArchedTextBox`, `ContentWrapper`, `SiteFrame`, `ChoiceListBinary`, `MarkdownContent`, `Modal`,
+`EditableTextPage` and the `admin/` pieces. Use the grouped object only for new steps in the RSVP flow, and
 plain destructured props everywhere else (for example `Gifts.js`). Moving the whole project to
 destructured props would be a deliberate refactor, not something to do piecemeal.
 
@@ -132,6 +135,41 @@ Write Tailwind utility classes directly in JSX by default. Drop to plain CSS
 (`App.css`, `pages/Arch.css`, `pages/ArchedText.css`, `pages/Home.css`) only for decorative shapes
 that utilities can't express well.
 
+When a class list gets long, put it in a named constant with a comment explaining each part
+(`TEXT_COLUMN` in `ContentWrapper`, `SCROLL_AREA` in `ArchedTextBox`). Tailwind still finds the
+classes, as long as each one is written out in full in the source, never assembled from pieces.
+
+## Content stays inside the arch
+
+The site's rule: page content sits inside the background's arch, and text must never sit over
+the flowers. Buttons slightly overlapping the bottom flowers are acceptable. The rule is written
+once, in the layout components, so pages don't re-implement it:
+
+- **Text pages:** use `ContentWrapper`. A page that needs extra rows outside the scroll area,
+  like RSVP's buttons, builds `<InsideArchDiv fill>` + `ArchedTextBox` itself.
+- **Don't give a page its own pixel heights or scroll box.** Those were the bug: content grew
+  past the flowers on some screens.
+- **Home is image mode,** and the only exception: a fixed-size `InsideArchDiv` with `arch-clip`
+  that never scrolls. Don't pass it `fill`.
+- **Check new layout work at three sizes:** desktop, a short wide screen (such as a Surface in
+  landscape), and a small phone.
+
+## Editable page text
+
+- **A plain-text page:**
+  - Add `src/lib/content/pages/<pageId>.js` with `{ title, fallback }`.
+  - List it in `pages/index.js`.
+  - Route it to `<EditableTextPage pageId="<pageId>" />`.
+
+  The admin dropdown picks it up, and the `pageContent/{pageId}` rule already covers it. The
+  registry test checks every entry has a title and a fallback.
+- **A page with structure** (Q+A's question and answer boxes) needs its own component and editor.
+  Don't force it into one Markdown box.
+- **Text goes through `MarkdownContent`.** Never add `rehype-raw` or render saved text as HTML;
+  it's admin-written but still stored data.
+- **Read the cached text with `usePageContent`.** Don't call Firestore from the page. The admin
+  page refetches before editing, and a save invalidates the cache.
+
 ## Effects and cleanup
 
 Clean up anything an effect sets up. `Home.jsx` clears its carousel interval, and `RsvpPage.jsx`
@@ -146,9 +184,9 @@ local testing doesn't start from stale state. Keep that guard if you add more pe
 
 ## Comments as data-shape documentation
 
-`Rsvp.jsx`, `rsvpReducer.js`, `rsvpSaveRules.js`, `rsvpFormValidation.js`, `ChoiceListBinary.jsx`
-and `DietPage.jsx` open with a comment block describing the shape of their state and the
-Firestore documents they use. The project has no TypeScript or prop-types, so add the same kind of
+`Rsvp.jsx`, `rsvpReducer.js`, `rsvpSaveRules.js`, `rsvpFormValidation.js`, `ChoiceListBinary.jsx`,
+`DietPage.jsx`, `Admin.jsx`, `pageContent.js` and `Modal.jsx` open with a comment block describing
+their props, the shape of their state, or the Firestore documents they use. The project has no TypeScript or prop-types, so add the same kind of
 comment to new Firestore-backed state.
 
 ## Environment variables

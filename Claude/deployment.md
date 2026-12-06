@@ -38,6 +38,19 @@ built `dist/assets/index-*.js` contains the `projectId`, which should match the 
 deploying. It's also the only local way to exercise the returning-guest restore, since
 `npm run dev` clears `partyIdentifier` from `localStorage`.
 
+## Admin setup (once per Firebase project)
+
+The admin page needs console setup in each project **before** deploying code that uses it:
+
+1. Authentication → Sign-in method: enable **Google**.
+2. Authentication → Settings → Authorized domains: include `localhost` (for `npm run dev`) and
+   the project's `.web.app` domain.
+3. Firestore → Rules: publish the `isAdmin()`, `adminCheck` and `pageContent` rules from
+   `firestore-schema.md`, with the real admin emails.
+
+Done for the test project. Prod still needs it before the admin work is deployed there. Without
+step 3, every admin is treated as a non-admin and signed out.
+
 ## Migration history
 
 The app moved from Create React App to Vite on 2026-11-22. It was merged to `main` and deployed

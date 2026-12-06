@@ -10,6 +10,9 @@ import SongPage from "../reactComponents/rsvp/SongPage";
 import ArchedTextBox from '../reactComponents/layout/ArchedTextBox';
 import InsideArchDiv from "../reactComponents/layout/InsideArchDiv";
 
+// enabled:hover so a greyed-out button doesn't react to the mouse.
+const NAV_BUTTON = "px-4 py-2 bg-white border rounded text-black enabled:hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed";
+
 function Rsvp(){
     //:Doc variables:
     // name -> text in the guest search box
@@ -60,7 +63,9 @@ function Rsvp(){
     async function handleSubmit(e){
       e.preventDefault(e);
 
-       if (!selectedGuest) {
+       // Submit is disabled before the last step; this keeps the rule even if the form is
+       // submitted another way.
+       if (!selectedGuest || currentPage !== lastPage) {
         return;
       }
       // Check every step, not just this one. Today only step 0 has requirements, so the errors
@@ -174,26 +179,10 @@ function Rsvp(){
       setCurrentPage(prev => prev-1)
     }
 
-    function showPrevButton(){
-      if(currentPage>0){
-        return true;
-      }
-      return false;
-    }
-
-    function showNextButton(){
-      if(currentPage<lastPage){
-        return true;
-      }
-      return false;
-    }
-
-    function showSubmitButton(){
-      if(currentPage===lastPage){
-        return true;
-      }
-      return false;
-    }
+    // All three buttons show on every step; these decide which are disabled. Required answers
+    // don't disable anything: Next and Submit stay clickable and show the errors instead.
+    const isFirstStep = currentPage === 0;
+    const isLastStep = currentPage === lastPage;
 
     if (submitStatus === "success") {
       return (
@@ -220,33 +209,33 @@ function Rsvp(){
           </p>
         </div>);
     }
-    return(<div className="text-center mb-4 w-full max-w-xs lg:max-w-lg">
+    // Text-mode layout: the step scrolls inside the arch (ArchedTextBox), and the button row sits
+    // below it, outside the scrolling, so the buttons never scroll out of view.
+    return(<div className="h-full flex flex-col w-full max-w-xs lg:max-w-lg text-center">
             <h1 className="text-3xl text-center">Rsvp</h1>
-            <InsideArchDiv>
-              <ArchedTextBox className="min-h-[300px] lg:min-h-[500px]">
-
-              <form onSubmit={handleSubmit} className="w-full max-w-md  min-h-[500px] max-h-[600px] flex flex-col gap-6">
-              <div className="flex-1 overflow-y-auto">
-                <div className="mt-4 p-3 w-full">
-                {getCurrentPage()}
-                </div>
-              </div>
-              {showFormButtons() && (
-              <div className="flex justify-between items-center mt-auto pt-6">
-                {showPrevButton() && (
-                  <button type="button" onClick={prevPageLogic} className="px-4 py-2 bg-white border rounded hover:bg-gray-100 text-black">Back</button>
+            <InsideArchDiv fill>
+              <form onSubmit={handleSubmit} className="h-full flex flex-col">
+                <ArchedTextBox className="flex-1 min-h-0">
+                  <div className="py-6 px-3 w-full">
+                    {getCurrentPage()}
+                  </div>
+                </ArchedTextBox>
+                {showFormButtons() && (
+                  <div className="shrink-0 flex justify-between items-center gap-2 pt-4">
+                    <button type="button" onClick={prevPageLogic} disabled={isFirstStep} className={NAV_BUTTON}>Back</button>
+                    <div className="flex gap-2">
+                      <button type="button" onClick={nextPageLogic} disabled={isLastStep} className={NAV_BUTTON}>Next</button>
+                      <input
+                        type="submit"
+                        disabled={!isLastStep || submitStatus === "submitting"}
+                        value={submitStatus === "submitting" ? "Submitting..." : "Submit"}
+                        className={NAV_BUTTON}
+                      />
+                    </div>
+                  </div>
                 )}
-                {showNextButton() && (
-                  <button type="button" onClick={nextPageLogic} className="px-4 py-2 bg-white border rounded hover:bg-gray-100 text-black">Next</button>
-                )}
-                {showSubmitButton() && (
-                  <input type="submit" disabled={submitStatus === "submitting"} value={submitStatus === "submitting" ? "Submitting..." : "Submit"} className="px-4 py-2 bg-white border rounded hover:bg-gray-100 text-black"/>)}
-              
-              </div>)}
-            </form>
-              </ArchedTextBox>
+              </form>
             </InsideArchDiv>
-            
           </div>);
 }
 // const _ = doc(db, 'users', 'alovelace');
