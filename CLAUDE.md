@@ -3,7 +3,7 @@
 A wedding website with a guest RSVP flow. Guests look themselves up by name, RSVP for every member
 of their party, record dietary requirements, and submit song requests. The rest of the site is
 informational pages (schedule, our story, FAQ, accommodation). A hidden `/admin` page lets approved
-Google accounts edit the Our Story and Schedule text.
+Google accounts edit the Our Story, Schedule and Q+A content.
 
 ## Tech stack
 
@@ -38,19 +38,21 @@ Google accounts edit the Our Story and Schedule text.
 
 - `src/pages/`: routed screens.
 - `src/reactComponents/`: components in four groups.
-  - `layout/` is the site shell: `SiteFrame`, `Navbar`, `ContentWrapper`, `PageHeader`,
-    `InsideArchDiv`, `ArchedTextBox`.
-  - `shared/` holds reusable UI: `ChoiceListBinary`, `FAQItem`, `MarkdownContent`, `Modal`.
+  - `layout/` is the site shell: `SiteFrame`, `Navbar`, `ConnectionNotice`, `ContentWrapper`,
+    `PageHeader`, `InsideArchDiv`, `ArchedTextBox`.
+  - `shared/` holds reusable UI: `ChoiceListBinary`, `FAQItem`, `FaqList`, `MarkdownContent`,
+    `Modal`, `PageUnavailable`, `Spinner`.
   - `rsvp/` holds the RSVP steps: `RsvpPage`, `DietPage`, `SongPage`.
-  - `admin/` holds the admin editor's pieces: `SignInPanel`, `EditorFooter`, `FormatHelp`.
+  - `admin/` holds the admin editor's pieces: `SignInPanel`, `EditorFooter`, `FaqEditor`,
+    `FormatHelp`.
 - `src/lib/<feature>/`: non-UI logic grouped by feature, with its tests beside it:
   - `rsvp/`: reducer, form validation, save rules, guest search.
-  - `content/`: editable page text and its registry.
+  - `content/`: editable page content, its registry, and the FAQ list rules (`faqItems.js`).
   - `admin/`: sign-in and the admin check.
 - Routes (`src/App.jsx`):
   - `/` Home
   - `/schedule` and `/ourstory`: both `EditableTextPage`, with a different `pageId`
-  - `/q+a` Questions
+  - `/q+a` Questions (an editable list of questions and answers)
   - `/accommodation`
   - `/rsvp`
   - `/admin`: lazy-loaded, and not in the Navbar
@@ -126,27 +128,44 @@ mount when `import.meta.env.DEV` is true (`npm run dev`).
   a party named (up to each guest's `allowedGuests`). These are flagged
   `isAdditionalGuest: true` with a `hostGuestId`, and have the deterministic ID
   `<hostGuestId>-guest-<i>`. A named extra guest is recorded as attending.
-- `pageContent`: one document per editable page, keyed by page id (`ourStory`, `schedule`).
-  Fields: `body` (Markdown), `updatedAt`, and `updatedBy` (the admin's email). Anyone can read it;
-  only admins can write.
+- `pageContent`: one document per editable page, keyed by page id (`ourStory`, `schedule`,
+  `questions`). Anyone can read it; only admins can write. Text pages hold `body` (Markdown). The
+  Q+A page holds `items: [{ id, question, answer }]`, in page order, with Markdown answers. Every
+  document also has `updatedAt` and `updatedBy` (the admin's email).
 - `adminCheck`: holds no documents. The admin page reads `adminCheck/probe` right after sign-in,
   and the security rules allow that only for admins.
 
-### Editable page text and `/admin`
+### Editable page content and `/admin`
 
-- **Registry:** `src/lib/content/pages/` has one file per editable page, holding
-  `{ title, fallback }`. `pages/index.js` lists them as `PAGE_CONTENT`. The fallback is shown
-  until an admin has saved text.
-- **Data layer:** `pageContent.js` loads, saves and resolves the text (`resolveBody` falls back
-  when nothing is saved).
-- **Cache:** `usePageContent(pageId)` reads the cached collection (`pageContentQuery`, fetched
-  once per tab).
-- **Pages:** `EditableTextPage` renders any plain-text page by `pageId`. A page with structure
-  (such as the Q+A boxes) needs its own component and editor.
-- **The admin page:** `src/pages/Admin.jsx` signs in with Google, then checks for admin access.
-  A non-admin is signed straight back out. It edits the text in a textarea, with formatting help
-  and a full-screen preview drawn inside a second `SiteFrame`, and saves it to `pageContent`.
-  The admin page refetches before editing, and a save invalidates the cache.
+- **Registry:** `src/lib/content/pages/` has one file per editable page, holding `{ kind, title }`.
+  `pages/index.js` lists them as `PAGE_CONTENT`.
+  - `kind: "text"` is one Markdown body (Our Story, Schedule).
+  - `kind: "faq"` is a list of questions and answers (Q+A).
+- **No fallback text in the code.** Firestore is the only copy, so nothing drifts out of sync.
+  - A page nobody has saved, or one that failed to load, shows `PageUnavailable`: "This page
+    isn't available right now. Please refresh or check back later."
+  - If the startup fetch fails, `ConnectionNotice` (passed to `SiteFrame` by `App.jsx`) also
+    shows a notice under the menu on every page.
+- **Data layer:** `pageContent.js`.
+  - `loadAllPageContent` fetches every page at once. An answer from Firestore's offline cache
+    counts as a failure.
+  - `readSavedContent` returns what's saved, or `null`.
+  - `savePageContent` and `saveFaqItems` save each kind.
+  - `faqItems.js` holds the list rules: add, move, remove, validate (question and answer are both
+    required), and compare.
+- **Cache:** `usePageContent(pageId)` returns `{ content, status }`, where status is `loading`,
+  `ready`, `empty` or `error`. It reads the cached collection (`pageContentQuery`, fetched once
+  per tab).
+- **Pages:**
+  - `EditableTextPage` renders any text page by `pageId`.
+  - `Questions` renders the Q+A list through `FaqList`, which the admin preview also uses.
+- **The admin page:** `src/pages/Admin.jsx`.
+  - It signs in with Google, then checks for admin access. A non-admin is signed straight back
+    out.
+  - It picks the editor by kind: a textarea for text pages, or `FaqEditor` (reorderable rows,
+    with a panel per entry) for Q+A.
+  - It has formatting help, and a full-screen preview drawn inside a second `SiteFrame`.
+  - It refetches before editing, and a save invalidates the cache.
 - **Security:** hiding the route is not security. The Firestore rules decide who can write.
 
 ### Not yet wired up
@@ -189,9 +208,10 @@ navigation, including the mobile hamburger menu, is `reactComponents/layout/Navb
     needs extra rows (as RSVP does).
   - Don't add pixel heights or a page's own scroll box.
   - Home's image mode is the one exception.
-- **A new editable plain-text page** is a file in `src/lib/content/pages/`, an entry in
-  `pages/index.js`, and a route to `<EditableTextPage pageId="..." />`. The Firestore rules
-  already cover any page id.
+- **A new editable plain-text page** is a `{ kind: "text", title }` file in
+  `src/lib/content/pages/`, an entry in `pages/index.js`, and a route to
+  `<EditableTextPage pageId="..." />`. The Firestore rules already cover any text page id. Don't
+  add fallback text: an admin enters the content.
 - **Data shapes are documented in comments.** Firestore-backed components open with a comment
   describing their state and document shape, because the project has no TypeScript or prop-types.
 
@@ -228,6 +248,9 @@ navigation, including the mobile hamburger menu, is `reactComponents/layout/Navb
   collection or delete. The only protection is that the document ID is an unguessable UUID. This
   is an accepted tradeoff for a low-stakes RSVP site. Discuss it before tightening, because
   stricter ownership checks would need guest sign-in or App Check.
+- **Editable pages start empty in a new Firebase project.** After the first deploy to a project,
+  an admin enters Our Story, Schedule and Q+A on `/admin`. Until then those pages show "This page
+  isn't available right now".
 - **Security rules live only in the Firebase console**, not in the repo. The admin email list is
   in an `isAdmin()` function there (see `Claude/firestore-schema.md`, which uses placeholder
   emails). Publish rule changes to the test project first, and to prod before deploying code that

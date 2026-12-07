@@ -1,38 +1,24 @@
-import ContentWrapper from '../reactComponents/layout/ContentWrapper';
-import FAQItem from '../reactComponents/shared/FAQItem';
-import {Link} from "react-router-dom"
+// Q+A (/q+a). The questions and answers are edited on /admin and stored in Firestore
+// (pageContent/questions). With nothing saved, or no connection, it shows PageUnavailable.
+import ContentWrapper from "../reactComponents/layout/ContentWrapper";
+import FaqList from "../reactComponents/shared/FaqList";
+import PageUnavailable from "../reactComponents/shared/PageUnavailable";
+import Spinner from "../reactComponents/shared/Spinner";
+import { PAGE_CONTENT } from "../lib/content/pageContent";
+import { usePageContent } from "../lib/content/usePageContent";
+
+const PAGE_ID = "questions";
 
 function Questions() {
-    const questions = [{
-        question: "What is the dress code?",
-        answer:"To be announced soon!"
-        },
-      {question:"What transportation will be provided?",
-        answer: (<>
-                 Buses will be provided for guests staying at Gunstock Inn & Suites before and after the wedding.
-                 Please visit our,{" "}
-                 <Link to="/schedule" className='text-white underline'>Schedule page</Link>{" "}
-                 for bus timetable.
-                 </>)
-      },
-    {question:"Are children allowed at the wedding?",
-      answer:"While we adore your little ones, we've decided to keep our wedding and reception an adults-only event."
-    },
-    {question:"Where is the ceremony?",
-      answer:"Weather allowing, the ceremony will be at the top of Gunstock mountain.  All guests must take the chairlift up and down.  Unfortunately there is no option for getting to the ceremony outside of the chair lift"
-    },
-  {question:"What footwear would be recommended?",
-      answer:"Guests will be going up and down hills off the ski lift to get to the reception.  Stiletto and other shoes like that would not be advised."
-    }]
+  const { content, status } = usePageContent(PAGE_ID);
 
-    return(<ContentWrapper title="Q+A">
-{questions.map((item,index)=> (
-                <FAQItem key={index}
-                         question={item.question}
-                         answer={item.answer}/>
-            ))}
-    </ContentWrapper>);
-
+  return (
+    <ContentWrapper title={PAGE_CONTENT[PAGE_ID].title}>
+      {status === "loading" && <Spinner />}
+      {status === "ready" && <FaqList items={content} />}
+      {(status === "empty" || status === "error") && <PageUnavailable />}
+    </ContentWrapper>
+  );
 }
 
 export default Questions;

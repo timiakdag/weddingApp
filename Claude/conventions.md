@@ -7,7 +7,8 @@ project rather than breaking from it in one file.
 
 - `src/pages/`: routed screens only (one per `<Route>`).
 - `src/reactComponents/layout/`: the site shell used across pages (navbar, page wrapper, arch frame).
-- `src/reactComponents/shared/`: reusable UI with generic props (`ChoiceListBinary`, `FAQItem`).
+- `src/reactComponents/shared/`: reusable UI with generic props (`ChoiceListBinary`, `FAQItem`,
+  `FaqList`, `MarkdownContent`, `Modal`, `PageUnavailable`, `Spinner`).
 - `src/reactComponents/<feature>/`: components that belong to one flow (`rsvp/`: the RSVP steps;
   `admin/`: the admin editor's pieces).
 - `src/lib/<feature>/`: plain JS logic with no JSX, grouped by feature, with each module's
@@ -35,7 +36,7 @@ Callers pass `<RsvpPage props={{ name, setName, ... }} />`.
 Every other component destructures named props in the usual React style
 (`function PageHeader({ title, className })`): `PageHeader`, `FAQItem`, `InsideArchDiv`,
 `ArchedTextBox`, `ContentWrapper`, `SiteFrame`, `ChoiceListBinary`, `MarkdownContent`, `Modal`,
-`EditableTextPage` and the `admin/` pieces. Use the grouped object only for new steps in the RSVP flow, and
+`EditableTextPage`, `FaqList`, `ConnectionNotice` and the `admin/` pieces. Use the grouped object only for new steps in the RSVP flow, and
 plain destructured props everywhere else (for example `Gifts.js`). Moving the whole project to
 destructured props would be a deliberate refactor, not something to do piecemeal.
 
@@ -154,17 +155,24 @@ once, in the layout components, so pages don't re-implement it:
 - **Check new layout work at three sizes:** desktop, a short wide screen (such as a Surface in
   landscape), and a small phone.
 
-## Editable page text
+## Editable page content
 
 - **A plain-text page:**
-  - Add `src/lib/content/pages/<pageId>.js` with `{ title, fallback }`.
+  - Add `src/lib/content/pages/<pageId>.js` with `{ kind: "text", title }`.
   - List it in `pages/index.js`.
   - Route it to `<EditableTextPage pageId="<pageId>" />`.
 
   The admin dropdown picks it up, and the `pageContent/{pageId}` rule already covers it. The
-  registry test checks every entry has a title and a fallback.
-- **A page with structure** (Q+A's question and answer boxes) needs its own component and editor.
-  Don't force it into one Markdown box.
+  registry test checks every entry has a title and a known kind.
+- **No fallback text in code.** Firestore is the only copy, so a code copy can't drift out of
+  sync. Guest pages show `PageUnavailable` when there's nothing saved or the load failed. After
+  deploying to a new project, an admin enters the content.
+- **A page with structure** gets its own `kind`, storage shape, save function and editor, as Q+A
+  does (`kind: "faq"`, `items`, `saveFaqItems`, `FaqEditor`). Don't force it into one Markdown
+  box. Its list rules go in a plain module with tests (`faqItems.js`), and the Firestore rule
+  needs a branch for its fields.
+- **Render a page's content through one shared component** (`MarkdownContent`, `FaqList`), used
+  by both the guest page and the admin preview, so the preview can't drift from the real page.
 - **Text goes through `MarkdownContent`.** Never add `rehype-raw` or render saved text as HTML;
   it's admin-written but still stored data.
 - **Read the cached text with `usePageContent`.** Don't call Firestore from the page. The admin

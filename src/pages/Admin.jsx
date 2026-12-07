@@ -1,4 +1,5 @@
-// Hidden /admin page: approved Google accounts edit page text (Markdown) stored in Firestore.
+// Hidden /admin page: approved Google accounts edit page content stored in Firestore. Each page in
+// PAGE_CONTENT has a kind: "text" pages are one Markdown box, "faq" pages (Q+A) a list of entries.
 // Not linked from the Navbar, and loaded lazily (see App.jsx). Hiding the route is not the
 // security: the console rules decide who is an admin and who can write pageContent.
 //
@@ -11,9 +12,12 @@
 //               A non-admin is signed straight back out, with authNotice explaining why.
 //   user        the Firebase user, for the email shown and saved as updatedBy
 //   pageId      which PAGE_CONTENT page is being edited
-//   drafts      { pageId: text } only for pages the admin has typed in. A page with no draft
-//               shows the saved text, so nothing has to be copied into state when data loads.
+//   drafts      { pageId: draft } only for pages the admin has changed: a string for text pages,
+//               an items array for FAQ pages. A page with no draft shows the saved content, so
+//               nothing has to be copied into state when data loads.
 //   openPanel   null | "help" | "preview": which modal is open (one value, never both)
+//   faqErrorsShownFor  the pageId where Save was blocked by missing questions or answers. Errors
+//               show only after that, then update live as the admin fixes them (like RSVP).
 //
 // Saved text comes from the shared pageContent query (TanStack Query), refetched when the editor
 // opens so an admin never edits an old copy. Saving refreshes that query for every page.
@@ -21,14 +25,23 @@ import { useCallback, useEffect, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { auth, signIn, signOut, checkIsAdmin } from "../lib/admin/adminAuth";
-import { PAGE_CONTENT, MAX_BODY_LENGTH, resolveBody, savePageContent } from "../lib/content/pageContent";
+import {
+  PAGE_CONTENT,
+  MAX_BODY_LENGTH,
+  readSavedContent,
+  savePageContent,
+  saveFaqItems,
+} from "../lib/content/pageContent";
+import { faqItemsEqual, validateFaqItems } from "../lib/content/faqItems";
 import { pageContentQuery } from "../lib/content/usePageContent";
 import SiteFrame from "../reactComponents/layout/SiteFrame";
 import ContentWrapper from "../reactComponents/layout/ContentWrapper";
 import MarkdownContent from "../reactComponents/shared/MarkdownContent";
+import FaqList from "../reactComponents/shared/FaqList";
 import Modal from "../reactComponents/shared/Modal";
 import SignInPanel from "../reactComponents/admin/SignInPanel";
 import EditorFooter from "../reactComponents/admin/EditorFooter";
+import FaqEditor from "../reactComponents/admin/FaqEditor";
 import FormatHelp from "../reactComponents/admin/FormatHelp";
 
 const PAGE_IDS = Object.keys(PAGE_CONTENT);
@@ -58,6 +71,7 @@ function Admin() {
   const [pageId, setPageId] = useState(PAGE_IDS[0]);
   const [drafts, setDrafts] = useState({});
   const [openPanel, setOpenPanel] = useState(null);
+  const [faqErrorsShownFor, setFaqErrorsShownFor] = useState(null);
 
   // Signed in, but only an admin may stay signed in.
   const verifyAdmin = useCallback(async () => {
@@ -94,15 +108,36 @@ function Admin() {
 
   // Saving waits for the refreshed text before finishing, so "Unsaved" never flickers back.
   const saveMutation = useMutation({
-    mutationFn: ({ pageId: savedPageId, body }) => savePageContent(savedPageId, body, user.email),
+    mutationFn: ({ pageId: savedPageId, kind: savedKind, content: savedContent }) =>
+      savedKind === "faq"
+        ? saveFaqItems(savedPageId, savedContent, user.email)
+        : savePageContent(savedPageId, savedContent, user.email),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: pageContentQuery.queryKey }),
   });
 
+  const { kind, title } = PAGE_CONTENT[pageId];
+  const isFaq = kind === "faq";
   const savedDoc = data?.[pageId];
-  const savedBody = resolveBody(savedDoc, pageId);
+  // A page that has never been saved opens with an empty editor.
+  const savedContent = readSavedContent(savedDoc, pageId) ?? (isFaq ? [] : "");
   const draft = drafts[pageId];
-  const text = draft ?? savedBody;
-  const isDirty = draft !== undefined && draft !== savedBody;
+  const content = draft ?? savedContent;
+  const isDirty =
+    draft !== undefined && (isFaq ? !faqItemsEqual(draft, savedContent) : draft !== savedContent);
+  const faqErrors = isFaq && faqErrorsShownFor === pageId ? validateFaqItems(content) : [];
+
+  function setDraft(newContent) {
+    setDrafts(prev => ({ ...prev, [pageId]: newContent }));
+  }
+
+  function handleSave() {
+    // Every entry needs a question and an answer. Nothing is saved until they do.
+    if (isFaq && validateFaqItems(content).length > 0) {
+      setFaqErrorsShownFor(pageId);
+      return;
+    }
+    saveMutation.mutate({ pageId, kind, content });
+  }
 
   // Warn before closing or reloading the tab with unsaved text. (Navbar links inside the site
   // don't trigger this; BrowserRouter can't block them.)
@@ -188,7 +223,7 @@ function Admin() {
 
       {data === undefined ? (
         isError && !isFetching ? (
-          // Never offer the fallback for editing here: saving it would overwrite the real text.
+          // Never show an empty editor here: saving it would overwrite the real content.
           <p role="alert" className="text-red-700">
             Couldn't load the current text. Reload the page to try again.
           </p>
@@ -197,14 +232,18 @@ function Admin() {
         )
       ) : (
         <>
-          <textarea
-            value={text}
-            onChange={e => setDrafts(prev => ({ ...prev, [pageId]: e.target.value }))}
-            maxLength={MAX_BODY_LENGTH}
-            rows={16}
-            aria-label={`${PAGE_CONTENT[pageId].title} text`}
-            className="w-full rounded border border-gray-400 p-3 leading-relaxed"
-          />
+          {isFaq ? (
+            <FaqEditor items={content} errors={faqErrors} onChange={setDraft} />
+          ) : (
+            <textarea
+              value={content}
+              onChange={e => setDraft(e.target.value)}
+              maxLength={MAX_BODY_LENGTH}
+              rows={16}
+              aria-label={`${title} text`}
+              className="w-full rounded border border-gray-400 p-3 leading-relaxed"
+            />
+          )}
           <EditorFooter
             lastEdited={savedDoc ? { by: savedDoc.updatedBy, at: savedDoc.updatedAt?.toDate?.() } : null}
             isDirty={isDirty}
@@ -212,7 +251,7 @@ function Admin() {
             saveError={saveErrorMessage(saveMutation.error)}
             onHelp={() => setOpenPanel("help")}
             onPreview={() => setOpenPanel("preview")}
-            onSave={() => saveMutation.mutate({ pageId, body: text })}
+            onSave={handleSave}
           />
         </>
       )}
@@ -224,24 +263,26 @@ function Admin() {
       <Modal
         open={openPanel === "preview"}
         onClose={() => setOpenPanel(null)}
-        title={`Preview: ${PAGE_CONTENT[pageId].title} (not saved)`}
+        title={`Preview: ${title} (not saved)`}
         fullScreen
       >
         {/* The same frame as the real site (background, Navbar, spacing), at full window size, so
-            the text lands exactly where it will on the page.
-            Clicks are swallowed in the capture phase (before they reach anything inside), so
-            Navbar and Markdown links, and the hamburger, do nothing and can't navigate away from
-            the draft. Not `inert`: that would also block the mouse wheel, and long text couldn't
-            be scrolled inside the arch. */}
+            the content lands exactly where it will on the page.
+            Clicks on links and on the Navbar are swallowed in the capture phase (before they reach
+            them), so nothing can navigate away from the draft. Other clicks still work, so the Q+A
+            +/− buttons open their answers. Not `inert`: that would also block the mouse wheel, and
+            long content couldn't be scrolled inside the arch. */}
         <div
           onClickCapture={e => {
-            e.preventDefault();
-            e.stopPropagation();
+            if (e.target.closest("a, [data-site-nav]")) {
+              e.preventDefault();
+              e.stopPropagation();
+            }
           }}
         >
           <SiteFrame>
-            <ContentWrapper title={PAGE_CONTENT[pageId].title}>
-              <MarkdownContent markdown={text} />
+            <ContentWrapper title={title}>
+              {isFaq ? <FaqList items={content} /> : <MarkdownContent markdown={content} />}
             </ContentWrapper>
           </SiteFrame>
         </div>

@@ -48,8 +48,15 @@ The admin page needs console setup in each project **before** deploying code tha
 3. Firestore → Rules: publish the `isAdmin()`, `adminCheck` and `pageContent` rules from
    `firestore-schema.md`, with the real admin emails.
 
-Done for the test project. Prod still needs it before the admin work is deployed there. Without
-step 3, every admin is treated as a non-admin and signed out.
+Then, **right after the first deploy** to a project:
+
+4. Sign in on `/admin` and enter Our Story, Schedule and Q+A. The code has no fallback text, so
+   until then those pages show "This page isn't available right now".
+
+Done for the test project, apart from the Q+A rule branch, which must be published before Q+A can
+be saved. Prod still needs all four steps when the admin work is deployed there. Without step 3,
+every admin is treated as a non-admin and signed out, and saves fail with "This account isn't an
+admin".
 
 ## Migration history
 

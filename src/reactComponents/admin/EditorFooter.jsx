@@ -14,7 +14,7 @@ function EditorFooter({ lastEdited, isDirty, saveState, saveError, onHelp, onPre
       <div className="text-sm text-gray-700">
         {lastEdited
           ? `Last edited by ${lastEdited.by}, ${lastEdited.at?.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) ?? "just now"}`
-          : "Not saved yet. Showing the original text."}
+          : "Not saved yet. Guests see \"This page isn't available\" until you save."}
         {isDirty && <span className="ml-2 font-bold text-amber-700">● Unsaved</span>}
         {saveState === "saved" && <span role="status" className="ml-2 text-green-700">Saved</span>}
         {saveState === "error" && <span role="alert" className="ml-2 text-red-700">{saveError}</span>}

@@ -36,13 +36,25 @@ match /adminCheck/{docId} {
 
 match /pageContent/{pageId} {
   allow read: if true;
-  allow write: if isAdmin()
-    && request.resource.data.keys().hasOnly(['body', 'updatedAt', 'updatedBy'])
-    && request.resource.data.body is string
-    && request.resource.data.body.size() < 20000;
+  // The Q+A page stores a list of entries; every other page stores one Markdown body.
+  allow write: if isAdmin() && (
+    (pageId == 'questions'
+      && request.resource.data.keys().hasOnly(['items', 'updatedAt', 'updatedBy'])
+      && request.resource.data.items is list
+      && request.resource.data.items.size() <= 100)
+    ||
+    (pageId != 'questions'
+      && request.resource.data.keys().hasOnly(['body', 'updatedAt', 'updatedBy'])
+      && request.resource.data.body is string
+      && request.resource.data.body.size() < 20000)
+  );
   allow delete: if false;
 }
 ```
+
+Rules can't loop over a list, so they don't check each Q+A entry. The required fields and lengths
+are enforced by `validateFaqItems` and the editor's `maxLength`s. Admin-only writing is the real
+protection.
 
 Firestore rules are OR'ed: if any `allow` matches, the request succeeds. There's no "deny wins",
 so a broad rule elsewhere can't be overridden by a narrow one.
@@ -110,21 +122,39 @@ so editing a name keeps the same keys in `rsvpStatus` and `dietaryRequirements`.
 ## `pageContent` collection
 
 One document per editable page, keyed by the page id from `PAGE_CONTENT`
-(`src/lib/content/pages/index.js`): `ourStory`, `schedule`. Written by `savePageContent` in
-`src/lib/content/pageContent.js` with `setDoc`, so a save replaces the document.
+(`src/lib/content/pages/index.js`): `ourStory`, `schedule`, `questions`. Written with `setDoc`
+from `src/lib/content/pageContent.js`, so a save replaces the document. The shape depends on the
+page's `kind`:
 
 ```
+// kind "text" (ourStory, schedule), written by savePageContent
 {
   body: string,                 // Markdown; under 20,000 characters (MAX_BODY_LENGTH = 19999)
   updatedAt: serverTimestamp(),
   updatedBy: string,            // the admin's email, shown as "last edited by"
 }
+
+// kind "faq" (questions), written by saveFaqItems
+{
+  items: [                      // page order; at most 100 (MAX_FAQ_ITEMS)
+    { id: string,               // random UUID, made when the entry is added
+      question: string,         // required; at most 300 characters
+      answer: string },         // Markdown; required; at most 3,000 characters
+  ],
+  updatedAt: serverTimestamp(),
+  updatedBy: string,
+}
 ```
 
-The rules accept exactly these three fields, so `savePageContent` must stay in step with them
-(a test in `pageContent.test.js` checks it). A page with no document, or an empty `body`, shows
-the fallback text from its registry file. The whole collection is fetched once per tab
-(`loadAllPageContent`) and cached by TanStack Query.
+The rules accept exactly these fields, so the save functions must stay in step with them. Tests
+in `pageContent.test.js` check both.
+
+There's no fallback text in the code. A page with no document, an empty `body`, or an empty
+`items` list shows "This page isn't available right now". A new Firebase project's editable
+pages therefore start empty, until an admin enters them.
+
+The whole collection is fetched once per tab (`loadAllPageContent`) and cached by TanStack Query.
+An answer from Firestore's offline cache is treated as a failed load.
 
 ## `adminCheck` collection
 

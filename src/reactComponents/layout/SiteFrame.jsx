@@ -7,12 +7,15 @@
 // address bar), so the page itself never scrolls and the background never stretches. The content
 // row takes the height left under the Navbar; ContentWrapper pages fill it and scroll inside their
 // arch. Any other page taller than the screen scrolls inside the content row.
-// Props: children (the page).
+// Props:
+//   children  the page.
+//   notice    optional content under the Navbar, such as App's ConnectionNotice. Passed in, so
+//             the frame itself never fetches anything (the admin preview reuses it).
 import Navbar from "./Navbar";
 import background from "../../images/websitebackground.webp";
 import mobbackground from "../../images/mobilebackground.webp";
 
-function SiteFrame({ children }) {
+function SiteFrame({ children, notice = null }) {
   return (
     <div className="h-dvh w-full relative overflow-hidden">
     {/* DESKTOP BACKGROUND */}
@@ -38,9 +41,12 @@ function SiteFrame({ children }) {
 
       {/* FOREGROUND CONTENT */}
       <div className="relative z-10 flex flex-col h-full">
-        <div className="flex md:justify-center text-gray-50">
+        {/* data-site-nav lets the admin preview find the menu and block clicks on it. */}
+        <div data-site-nav className="flex md:justify-center text-gray-50">
           <Navbar />
         </div>
+
+        {notice}
 
         {/* flex-1 takes the height left under the Navbar; min-h-0 lets this row be shorter than
             its content (a flex child won't shrink below its content without it), so overflow

@@ -1,5 +1,5 @@
-// Schedule page text, shown until an admin saves a version on /admin.
+// Schedule (/schedule): one block of Markdown, entered on /admin.
 export default {
+  kind: "text",
   title: "Schedule",
-  fallback: "To be announced soon!",
 };

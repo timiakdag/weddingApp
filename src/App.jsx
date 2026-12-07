@@ -8,6 +8,7 @@ import Questions from './pages/Questions';
 import Accommodation from './pages/Accommodation';
 import {Routes, Route} from "react-router-dom";
 import SiteFrame from './reactComponents/layout/SiteFrame';
+import ConnectionNotice from './reactComponents/layout/ConnectionNotice';
 
 // Loaded only when someone opens /admin, so guests never download the admin code or Firebase
 // Auth. Deliberately not in the Navbar.
@@ -15,7 +16,7 @@ const Admin = lazy(() => import('./pages/Admin'));
 
 function App() {
   return (
-    <SiteFrame>
+    <SiteFrame notice={<ConnectionNotice />}>
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/schedule" element={<EditableTextPage pageId="schedule" />} />

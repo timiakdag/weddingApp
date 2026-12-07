@@ -4,14 +4,14 @@
 
 - `src/pages/`: routed, top-level screens, one per `<Route>` in `App.jsx`.
 - `src/reactComponents/`, in four folders:
-  - `layout/`: the site shell, reused across pages: `SiteFrame`, `Navbar`, `ContentWrapper`,
-    `PageHeader`, `InsideArchDiv`, `ArchedTextBox` (see Page layout below).
-  - `shared/`: reusable UI with generic props: `ChoiceListBinary`, `FAQItem`, `MarkdownContent`,
-    `Modal`.
+  - `layout/`: the site shell, reused across pages: `SiteFrame`, `Navbar`, `ConnectionNotice`,
+    `ContentWrapper`, `PageHeader`, `InsideArchDiv`, `ArchedTextBox` (see Page layout below).
+  - `shared/`: reusable UI with generic props: `ChoiceListBinary`, `FAQItem`, `FaqList`,
+    `MarkdownContent`, `Modal`, `PageUnavailable`, `Spinner`.
   - `rsvp/`: the RSVP steps, which are parts of one flow and not general-purpose: `RsvpPage`,
     `DietPage`, `SongPage` (with `SongEntryBox` inside it).
   - `admin/`: presentational pieces of the admin editor: `SignInPanel`, `EditorFooter`,
-    `FormatHelp`.
+    `FaqEditor`, `FormatHelp`.
   - A feature has a matching pair of folders: `lib/rsvp/` for its logic and
     `reactComponents/rsvp/` for its UI.
 - `src/lib/<feature>/`: non-UI logic as plain modules, grouped by feature, each with a `.test.js`
@@ -113,28 +113,51 @@ SiteFrame                      h-dvh: one window tall; the page never scrolls
   styling. On desktop it narrows the scroll area to 80% of the arch (`lg:w-4/5`), so the
   scrollbar sits in the red area, inside the side vines.
 - **`Rsvp`** builds the same pieces itself, so the button row can sit below the scroll area.
-- **`Questions`** renders a list of `FAQItem` accordions inside `ContentWrapper`.
+- **`Questions`** renders the editable Q+A list (`FaqList`, one `FAQItem` accordion per entry)
+  inside `ContentWrapper`. `FAQItem` opens with the grid-rows technique (`grid-rows-[0fr]` to
+  `grid-rows-[1fr]`), so an answer of any length opens fully. A `max-height` cap would clip long
+  answers.
 - **CSS:** the arch shapes come from plain CSS (`App.css`, `pages/Arch.css`,
   `pages/ArchedText.css`). `.arch-clip` (image mode) clips the content itself; `.arch-bg` (text
   mode) clips only a background layer.
 
-## Editable page text (`src/lib/content/`)
+## Editable page content (`src/lib/content/`)
 
-- **`pages/<pageId>.js`:** each exports `{ title, fallback }`. `pages/index.js` collects them as
+- **`pages/<pageId>.js`:** each exports `{ kind, title }`. `pages/index.js` collects them as
   `PAGE_CONTENT`. The page id is also the Firestore document id in `pageContent`.
+  - `kind: "text"`: one Markdown body (`ourStory`, `schedule`).
+  - `kind: "faq"`: an ordered list of `{ id, question, answer }` (`questions`).
+- **No fallback text (decided 2026-12-07).** A copy in code would drift out of sync with what
+  admins save, so Firestore is the only copy. A new project's pages start empty until an admin
+  enters them.
 - **`pageContent.js`:**
-  - `loadAllPageContent()`: one `getDocs`, returning `{ pageId: doc }`.
-  - `savePageContent(pageId, body, email)`.
-  - `resolveBody(doc, pageId)`: the saved body, or the fallback when it's missing or blank. It
-    throws for an unknown page.
+  - `loadAllPageContent()`: one `getDocs`, returning `{ pageId: doc }`. It throws when
+    `snapshot.metadata.fromCache` is set: offline, `getDocs` answers from the (empty) local cache
+    instead of failing, which would look like "nothing saved".
+  - `savePageContent(pageId, body, email)` and `saveFaqItems(pageId, items, email)`. The latter
+    keeps only `id`, `question` and `answer` per entry.
+  - `readSavedContent(doc, pageId)`: for text pages, the body or `null` (missing or blank). For
+    FAQ pages, the items array or `null` (never saved); an emptied list stays `[]`. It throws for
+    an unknown page.
   - `MAX_BODY_LENGTH`.
+- **`faqItems.js`:** pure list rules for the editor.
+  - `createFaqItem` (with a `crypto.randomUUID()` id), `updateItem`, `removeItem`, and
+    `moveItem`, which is immutable and does nothing at the ends.
+  - `validateFaqItems`, which requires both question and answer, and `faqItemsEqual`.
+  - Length limits.
 - **`usePageContent.js`:**
   - `pageContentQuery` holds the shared query options: `staleTime` and `gcTime` are `Infinity`,
-    so the text is fetched once per tab, and `retry` is 1.
-  - `usePageContent(pageId)` returns `{ body, status: "loading" | "ready" }`. A failed fetch also
-    resolves to the fallback.
-- **`EditableTextPage`** (`src/pages/`) shows a spinner while loading, then `MarkdownContent`
-  inside `ContentWrapper`.
+    so the content is fetched once per tab, and `retry` is 1.
+  - `usePageContent(pageId)` returns `{ content, status }`, where status is `"loading"`,
+    `"ready"`, `"empty"` or `"error"`.
+  - `usePageContentFailed()` is used by `ConnectionNotice`.
+- **Guest pages:**
+  - `EditableTextPage` and `Questions` show `Spinner` while loading, then `MarkdownContent` or
+    `FaqList`. On `empty` or `error` they show `PageUnavailable`: "This page isn't available right
+    now. Please refresh or check back later."
+  - **`ConnectionNotice`** shows "We couldn't connect. Please refresh the page." under the menu
+    on every page when the startup fetch fails. `App.jsx` passes it to `SiteFrame` through the
+    `notice` prop, so `SiteFrame` itself never fetches, and the admin preview doesn't show it.
 - **`MarkdownContent`** (`shared/`) is `react-markdown` + `remark-breaks`.
   - A single Enter makes a line break, and a blank line makes a paragraph (`mb-[1lh]`).
   - Raw HTML is shown as text.
@@ -147,22 +170,31 @@ SiteFrame                      h-dvh: one window tall; the page never scrolls
 - **Auth status:** `authStatus` is `checking | signedOut | verifying | checkFailed | admin`.
   - `onAuthStateChanged` runs in an effect; its return value is the cleanup.
   - When a user appears, `checkIsAdmin()` runs. A non-admin is signed out, with a notice.
-- **Loading the text:** `useQuery({ ...pageContentQuery, staleTime: 0, enabled: isAdmin })`
-  refetches when the editor opens. If that load fails, the editor isn't shown, so the fallback
-  can't overwrite real saved text.
+- **Loading the content:** `useQuery({ ...pageContentQuery, staleTime: 0, enabled: isAdmin })`
+  refetches when the editor opens. If that load fails, the editor isn't shown, so an empty editor
+  can't overwrite real saved content. A never-saved page opens empty (`""` or `[]`).
+- **Editor by kind:** text pages get a textarea. FAQ pages get `FaqEditor`:
+  - One row per entry, showing the question, with ↑ and ↓ and Delete (`window.confirm`).
+  - Clicking a row opens its question and answer fields.
+  - "+ Add entry" appends one with its panel open.
+  - Which row is open is local UI state in `FaqEditor`; rows with errors are always open.
 - **Drafts:**
-  - Drafts are kept per page (`drafts[pageId]`). The textarea shows `draft ?? savedBody`.
-  - `isDirty` is derived from them. It drives the Unsaved marker and a `beforeunload` warning.
-    Navbar links aren't blocked: `BrowserRouter` can't block navigation.
-- **Saving:** `useMutation`. Its `onSuccess` returns `invalidateQueries`, so the guest pages and
-  the editor show the new text.
+  - Drafts are kept per page (`drafts[pageId]`): a string or an items array. The editor shows
+    `draft ?? savedContent`.
+  - `isDirty` is derived from them (`!==` or `faqItemsEqual`). It drives the Unsaved marker and a
+    `beforeunload` warning. Navbar links aren't blocked: `BrowserRouter` can't block navigation.
+- **Saving:** `handleSave` validates FAQ drafts first. Missing fields block the save and set
+  `faqErrorsShownFor`, so errors show only after a blocked Save, as in RSVP. The save is a
+  `useMutation` that picks `savePageContent` or `saveFaqItems`. Its `onSuccess` returns
+  `invalidateQueries`, so the guest pages and the editor show the new content.
 - **Modals:** `Modal` (`shared/`) wraps a native `<dialog>`, with `showModal()` called from an
   effect. Esc and Close both end in the dialog's `close` event.
   - Formatting help is a normal modal.
-  - The preview is `fullScreen`. It renders the draft inside a second `SiteFrame` and
-    `ContentWrapper`, so it's laid out exactly like the real page.
-  - Clicks inside the preview are swallowed in the capture phase. It doesn't use `inert`,
-    because that would also block wheel scrolling.
+  - The preview is `fullScreen`. It renders the draft (`MarkdownContent` or `FaqList`) inside a
+    second `SiteFrame` and `ContentWrapper`, so it's laid out exactly like the real page.
+  - Clicks on links and on the Navbar row (`[data-site-nav]`) are swallowed in the capture
+    phase, so nothing navigates away from the draft. Other clicks work, so FAQ answers open. It
+    doesn't use `inert`, because that would also block wheel scrolling and the FAQ buttons.
 
 ## Home (`src/pages/Home.jsx`)
 
