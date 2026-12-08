@@ -12,9 +12,11 @@
 import ourStory from "./ourStory";
 import schedule from "./schedule";
 import questions from "./questions";
+import accommodation from "./accommodation";
 
 export const PAGE_CONTENT = {
   ourStory,
   schedule,
   questions,
+  accommodation,
 };

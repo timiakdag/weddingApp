@@ -122,12 +122,12 @@ so editing a name keeps the same keys in `rsvpStatus` and `dietaryRequirements`.
 ## `pageContent` collection
 
 One document per editable page, keyed by the page id from `PAGE_CONTENT`
-(`src/lib/content/pages/index.js`): `ourStory`, `schedule`, `questions`. Written with `setDoc`
+(`src/lib/content/pages/index.js`): `ourStory`, `schedule`, `accommodation`, `questions`. Written with `setDoc`
 from `src/lib/content/pageContent.js`, so a save replaces the document. The shape depends on the
 page's `kind`:
 
 ```
-// kind "text" (ourStory, schedule), written by savePageContent
+// kind "text" (ourStory, schedule, accommodation), written by savePageContent
 {
   body: string,                 // Markdown; under 20,000 characters (MAX_BODY_LENGTH = 19999)
   updatedAt: serverTimestamp(),

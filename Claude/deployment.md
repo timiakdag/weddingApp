@@ -50,7 +50,7 @@ The admin page needs console setup in each project **before** deploying code tha
 
 Then, **right after the first deploy** to a project:
 
-4. Sign in on `/admin` and enter Our Story, Schedule and Q+A. The code has no fallback text, so
+4. Sign in on `/admin` and enter Our Story, Schedule, Q+A and Accommodation. The code has no fallback text, so
    until then those pages show "This page isn't available right now".
 
 Done for the test project, apart from the Q+A rule branch, which must be published before Q+A can

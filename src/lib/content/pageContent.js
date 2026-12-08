@@ -8,7 +8,7 @@
 //
 // Which pages are editable, and their kind, is in ./pages/. There's no fallback text: a page
 // nobody has saved has no content.
-import { collection, doc, getDoc, getDocs, setDoc, serverTimestamp } from "firebase/firestore";
+import { collection, doc, getDocs, setDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "../../firebase";
 import { PAGE_CONTENT } from "./pages";
 
@@ -19,12 +19,6 @@ export const MAX_BODY_LENGTH = 19999;
 
 function pageRef(pageId) {
   return doc(db, "pageContent", pageId);
-}
-
-// { body, updatedAt, updatedBy } or null when nothing has been saved for this page yet.
-export async function loadPageContent(pageId) {
-  const snap = await getDoc(pageRef(pageId));
-  return snap.exists() ? snap.data() : null;
 }
 
 // Every saved page in one request: { pageId: savedDoc }. Pages nobody has saved yet are simply

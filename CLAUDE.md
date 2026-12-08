@@ -3,7 +3,7 @@
 A wedding website with a guest RSVP flow. Guests look themselves up by name, RSVP for every member
 of their party, record dietary requirements, and submit song requests. The rest of the site is
 informational pages (schedule, our story, FAQ, accommodation). A hidden `/admin` page lets approved
-Google accounts edit the Our Story, Schedule and Q+A content.
+Google accounts edit the Our Story, Schedule, Q+A and Accommodation content.
 
 ## Tech stack
 
@@ -51,9 +51,9 @@ Google accounts edit the Our Story, Schedule and Q+A content.
   - `admin/`: sign-in and the admin check.
 - Routes (`src/App.jsx`):
   - `/` Home
-  - `/schedule` and `/ourstory`: both `EditableTextPage`, with a different `pageId`
+  - `/schedule`, `/ourstory` and `/accommodation`: all `EditableTextPage`, each with its own
+    `pageId`
   - `/q+a` Questions (an editable list of questions and answers)
-  - `/accommodation`
   - `/rsvp`
   - `/admin`: lazy-loaded, and not in the Navbar
 
@@ -129,7 +129,7 @@ mount when `import.meta.env.DEV` is true (`npm run dev`).
   `isAdditionalGuest: true` with a `hostGuestId`, and have the deterministic ID
   `<hostGuestId>-guest-<i>`. A named extra guest is recorded as attending.
 - `pageContent`: one document per editable page, keyed by page id (`ourStory`, `schedule`,
-  `questions`). Anyone can read it; only admins can write. Text pages hold `body` (Markdown). The
+  `accommodation`, `questions`). Anyone can read it; only admins can write. Text pages hold `body` (Markdown). The
   Q+A page holds `items: [{ id, question, answer }]`, in page order, with Markdown answers. Every
   document also has `updatedAt` and `updatedBy` (the admin's email).
 - `adminCheck`: holds no documents. The admin page reads `adminCheck/probe` right after sign-in,
@@ -139,7 +139,7 @@ mount when `import.meta.env.DEV` is true (`npm run dev`).
 
 - **Registry:** `src/lib/content/pages/` has one file per editable page, holding `{ kind, title }`.
   `pages/index.js` lists them as `PAGE_CONTENT`.
-  - `kind: "text"` is one Markdown body (Our Story, Schedule).
+  - `kind: "text"` is one Markdown body (Our Story, Schedule, Accommodation).
   - `kind: "faq"` is a list of questions and answers (Q+A).
 - **No fallback text in the code.** Firestore is the only copy, so nothing drifts out of sync.
   - A page nobody has saved, or one that failed to load, shows `PageUnavailable`: "This page
@@ -249,7 +249,7 @@ navigation, including the mobile hamburger menu, is `reactComponents/layout/Navb
   is an accepted tradeoff for a low-stakes RSVP site. Discuss it before tightening, because
   stricter ownership checks would need guest sign-in or App Check.
 - **Editable pages start empty in a new Firebase project.** After the first deploy to a project,
-  an admin enters Our Story, Schedule and Q+A on `/admin`. Until then those pages show "This page
+  an admin enters Our Story, Schedule, Q+A and Accommodation on `/admin`. Until then those pages show "This page
   isn't available right now".
 - **Security rules live only in the Firebase console**, not in the repo. The admin email list is
   in an `isAdmin()` function there (see `Claude/firestore-schema.md`, which uses placeholder

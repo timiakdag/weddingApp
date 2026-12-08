@@ -75,7 +75,7 @@
 | `/schedule`      | `EditableTextPage pageId="schedule"`    |
 | `/ourstory`      | `EditableTextPage pageId="ourStory"`    |
 | `/q+a`           | `Questions`                             |
-| `/accommodation` | `Accommodation`                         |
+| `/accommodation` | `EditableTextPage pageId="accommodation"` |
 | `/rsvp`          | `Rsvp`                                  |
 | `/admin`         | `Admin` (lazy: `React.lazy` + `Suspense`) |
 
@@ -125,7 +125,7 @@ SiteFrame                      h-dvh: one window tall; the page never scrolls
 
 - **`pages/<pageId>.js`:** each exports `{ kind, title }`. `pages/index.js` collects them as
   `PAGE_CONTENT`. The page id is also the Firestore document id in `pageContent`.
-  - `kind: "text"`: one Markdown body (`ourStory`, `schedule`).
+  - `kind: "text"`: one Markdown body (`ourStory`, `schedule`, `accommodation`).
   - `kind: "faq"`: an ordered list of `{ id, question, answer }` (`questions`).
 - **No fallback text (decided 2026-12-07).** A copy in code would drift out of sync with what
   admins save, so Firestore is the only copy. A new project's pages start empty until an admin

@@ -4,7 +4,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("firebase/firestore", () => ({
   collection: vi.fn(),
   doc: vi.fn(),
-  getDoc: vi.fn(),
   getDocs: vi.fn(),
   setDoc: vi.fn(),
   serverTimestamp: vi.fn(() => "SERVER_TIME"),
