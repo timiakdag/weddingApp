@@ -10,7 +10,9 @@ Google accounts edit the Our Story, Schedule, Q+A and Accommodation content.
 - **React 19** built with **Vite** (`vite.config.mjs`, `@vitejs/plugin-react`). Migrated from
   Create React App. Vite's entry point is `index.html` at the repo root, which loads
   `src/index.jsx`. Files containing JSX use the `.jsx` extension.
-- **react-router-dom v7** for client-side routing (`src/App.jsx`).
+- **react-router-dom v7** for client-side routing, as a data router: `src/router.jsx` lists the
+  routes (`createBrowserRouter`), `src/index.jsx` renders `<RouterProvider>`, and `src/App.jsx`
+  is the shell every route renders inside (`SiteFrame` + `<Outlet />`).
 - **Tailwind CSS 3** utility classes in JSX, run through PostCSS (`postcss.config.js`). Plain CSS files (`App.css`, `pages/Arch.css`,
   `pages/ArchedText.css`, `pages/Home.css`) cover the decorative arch shapes that are awkward to
   express as utilities.
@@ -36,7 +38,8 @@ Google accounts edit the Our Story, Schedule, Q+A and Accommodation content.
 
 ## Architecture
 
-- `src/pages/`: routed screens.
+- `src/pages/`: routed screens. `pages/admin/` holds the `/admin` route split into its screens:
+  `Admin.jsx` (sign-in, drafts, leave warnings) and `ContentEditor.jsx`.
 - `src/reactComponents/`: components in four groups.
   - `layout/` is the site shell: `SiteFrame`, `Navbar`, `ConnectionNotice`, `ContentWrapper`,
     `PageHeader`, `InsideArchDiv`, `ArchedTextBox`.
@@ -48,8 +51,9 @@ Google accounts edit the Our Story, Schedule, Q+A and Accommodation content.
 - `src/lib/<feature>/`: non-UI logic grouped by feature, with its tests beside it:
   - `rsvp/`: reducer, form validation, save rules, guest search.
   - `content/`: editable page content, its registry, and the FAQ list rules (`faqItems.js`).
+    `content/admin/` holds the parts only the admin editor uses (`drafts.js`).
   - `admin/`: sign-in and the admin check.
-- Routes (`src/App.jsx`):
+- Routes (`src/router.jsx`):
   - `/` Home
   - `/schedule`, `/ourstory` and `/accommodation`: all `EditableTextPage`, each with its own
     `pageId`
@@ -159,11 +163,14 @@ mount when `import.meta.env.DEV` is true (`npm run dev`).
 - **Pages:**
   - `EditableTextPage` renders any text page by `pageId`.
   - `Questions` renders the Q+A list through `FaqList`, which the admin preview also uses.
-- **The admin page:** `src/pages/Admin.jsx`.
-  - It signs in with Google, then checks for admin access. A non-admin is signed straight back
-    out.
-  - It picks the editor by kind: a textarea for text pages, or `FaqEditor` (reorderable rows,
-    with a panel per entry) for Q+A.
+- **The admin page:** `src/pages/admin/`.
+  - `Admin.jsx` signs in with Google, then checks for admin access. A non-admin is signed
+    straight back out.
+  - `Admin.jsx` also owns the drafts, so they outlive the editor's screen. Unsaved drafts on any
+    page trigger a confirm before leaving the route (`useBlocker`: Navbar links, Back), closing or
+    reloading the tab (`beforeunload`), and signing out.
+  - `ContentEditor.jsx` picks the editor by kind: a textarea for text pages, or `FaqEditor`
+    (reorderable rows, with a panel per entry) for Q+A.
   - It has formatting help, and a full-screen preview drawn inside a second `SiteFrame`.
   - It refetches before editing, and a save invalidates the cache.
 - **Security:** hiding the route is not security. The Firestore rules decide who can write.

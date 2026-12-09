@@ -1,9 +1,10 @@
-// Hidden /admin page: approved Google accounts edit page content stored in Firestore. Not linked
-// from the Navbar, and loaded lazily (see App.jsx). Hiding the route is not the security: the
-// console rules decide who is an admin and who can write pageContent.
+// Hidden /admin page: approved Google accounts edit page content stored in Firestore, and download
+// the guests' RSVP responses. Not linked from the Navbar, and loaded lazily (see router.jsx).
+// Hiding the route is not the security: the console rules decide who is an admin and what they
+// can read and write.
 //
-// This file handles sign-in and owns everything that must outlive the editor's own screen. The
-// editor itself is ContentEditor.jsx.
+// This file handles sign-in, the two tabs, and everything that must outlive a tab being hidden.
+// The tabs themselves are ContentEditor.jsx and ResponsesDownload.jsx.
 //
 // State:
 //   authStatus  "checking"    waiting for Firebase to restore any earlier sign-in
@@ -13,6 +14,7 @@
 //               "admin"       show the editor
 //               A non-admin is signed straight back out, with authNotice explaining why.
 //   user        the Firebase user, for the email shown and saved as updatedBy
+//   section     "content" | "responses": which tab is showing
 //   pageId      which PAGE_CONTENT page is being edited
 //   drafts      { pageId: draft } for pages the admin has changed (see ContentEditor.jsx). Kept
 //               here, not in the editor, so they survive the editor being hidden.
@@ -34,14 +36,22 @@ import { pageContentQuery } from "../../lib/content/usePageContent";
 import Spinner from "../../reactComponents/shared/Spinner";
 import SignInPanel from "../../reactComponents/admin/SignInPanel";
 import ContentEditor from "./ContentEditor";
+import ResponsesDownload from "./ResponsesDownload";
 
-const CARD = "w-[min(95vw,48rem)] rounded-lg bg-white p-6 text-black";
+// self-start: SiteFrame's content row is a fixed-height flex row, which would otherwise stretch the
+// card to exactly its height, so taller content spilled out below the white card. With it, the card
+// is as tall as its content, and the row scrolls when that's taller than the window.
+const CARD = "w-[min(95vw,48rem)] self-start rounded-lg bg-white p-6 text-black";
 const BUTTON = "rounded border border-gray-300 bg-white px-3 py-1 text-black hover:bg-gray-100";
+const TAB = "-mb-px border-b-2 px-3 py-2";
+const TAB_SELECTED = "border-black font-bold";
+const TAB_OTHER = "border-transparent text-gray-600 hover:text-black";
 
 function Admin() {
   const [authStatus, setAuthStatus] = useState("checking");
   const [authNotice, setAuthNotice] = useState(null);
   const [user, setUser] = useState(null);
+  const [section, setSection] = useState("content");
   const [pageId, setPageId] = useState(Object.keys(PAGE_CONTENT)[0]);
   const [drafts, setDrafts] = useState({});
 
@@ -159,15 +169,40 @@ function Admin() {
         <button type="button" onClick={handleSignOut} className={BUTTON}>Sign out</button>
       </div>
 
-      <ContentEditor
-        pageId={pageId}
-        setPageId={setPageId}
-        drafts={drafts}
-        setDrafts={setDrafts}
-        savedDocs={data}
-        loadFailed={isError && !isFetching}
-        userEmail={user?.email}
-      />
+      {/* Switching tabs hides the other one completely (it unmounts). That's safe for the
+          editor, because its drafts live here in Admin. */}
+      <div className="mb-4 flex border-b border-gray-300">
+        <button
+          type="button"
+          aria-pressed={section === "content"}
+          onClick={() => setSection("content")}
+          className={`${TAB} ${section === "content" ? TAB_SELECTED : TAB_OTHER}`}
+        >
+          Edit content{hasUnsaved && <span className="ml-1 text-amber-700">● Unsaved</span>}
+        </button>
+        <button
+          type="button"
+          aria-pressed={section === "responses"}
+          onClick={() => setSection("responses")}
+          className={`${TAB} ${section === "responses" ? TAB_SELECTED : TAB_OTHER}`}
+        >
+          Guest responses
+        </button>
+      </div>
+
+      {section === "content" ? (
+        <ContentEditor
+          pageId={pageId}
+          setPageId={setPageId}
+          drafts={drafts}
+          setDrafts={setDrafts}
+          savedDocs={data}
+          loadFailed={isError && !isFetching}
+          userEmail={user?.email}
+        />
+      ) : (
+        <ResponsesDownload userEmail={user?.email} />
+      )}
     </div>
   );
 }

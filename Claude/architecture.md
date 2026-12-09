@@ -2,12 +2,14 @@
 
 ## Folder layout
 
-- `src/pages/`: routed, top-level screens, one per `<Route>` in `App.jsx`.
+- `src/pages/`: routed, top-level screens, one per `<Route>` in `router.jsx`. A route made of
+  several screens gets its own folder: `pages/admin/` (`Admin.jsx`, `ContentEditor.jsx`).
 - `src/reactComponents/`, in four folders:
   - `layout/`: the site shell, reused across pages: `SiteFrame`, `Navbar`, `ConnectionNotice`,
     `ContentWrapper`, `PageHeader`, `InsideArchDiv`, `ArchedTextBox` (see Page layout below).
   - `shared/`: reusable UI with generic props: `ChoiceListBinary`, `FAQItem`, `FaqList`,
-    `MarkdownContent`, `Modal`, `PageUnavailable`, `Spinner`.
+    `MarkdownContent`, `Modal`, `PageUnavailable`, `Spinner` (optional `label`, and `onLight`
+    for the admin's white card).
   - `rsvp/`: the RSVP steps, which are parts of one flow and not general-purpose: `RsvpPage`,
     `DietPage`, `SongPage` (with `SongEntryBox` inside it).
   - `admin/`: presentational pieces of the admin editor: `SignInPanel`, `EditorFooter`,
@@ -19,14 +21,16 @@
   - `rsvp/`: reducer, form validation, save rules, guest search. Moved there from `src/pages/` on
     2026-11-30.
   - `content/`: editable page text. `pages/` is the registry, plus `pageContent.js` and
-    `usePageContent.js`.
+    `usePageContent.js`. `content/admin/` holds what only the admin editor uses (`drafts.js`), so
+    a file's folder says who uses it.
   - `admin/`: `adminAuth.js`, for sign-in and the admin check.
 - `scripts/`: Node helper scripts (currently the Vitest wrapper).
 - `src/images/`: background images bundled by Vite (output with hashed names in `dist/assets/`).
   Carousel photos are served from Cloudinary instead (see Home below).
 - `src/firebase.js`: Firebase app initialization. Exports `app` and `db` (Firestore).
-- `src/index.jsx`: creates the TanStack `QueryClient`, starts prefetching the page text, and wraps
-  the app in `QueryClientProvider` and `BrowserRouter`.
+- `src/index.jsx`: creates the TanStack `QueryClient`, starts prefetching the page text, and
+  renders `<RouterProvider router={router} />` inside `QueryClientProvider`.
+- `src/router.jsx`: the route list. `src/App.jsx`: the shell every route renders inside.
 - `public/`: static files copied to the site root unchanged (`favicon.ico`, `manifest.json`, logos).
   `/favicon.ico` in HTML refers to `public/favicon.ico`.
 
@@ -67,7 +71,7 @@
   never set, and every file fails with `reading 'config'`. The wrapper uppercases the drive letter
   for both the working directory and the CLI path. ESLint gives `scripts/**/*.mjs` Node globals.
 
-## Routing (`src/App.jsx`)
+## Routing (`src/router.jsx`)
 
 | Path             | Component                               |
 |------------------|-----------------------------------------|
@@ -79,9 +83,15 @@
 | `/rsvp`          | `Rsvp`                                  |
 | `/admin`         | `Admin` (lazy: `React.lazy` + `Suspense`) |
 
-`App.jsx` wraps `<Routes>` in `SiteFrame`. `/admin` isn't in the Navbar, and it's code-split, so
-guests never download the admin code or the Firebase Auth SDK. It's a separate chunk of about
-25 kB gzipped.
+- **A data router.** `router.jsx` builds the routes with `createBrowserRouter` +
+  `createRoutesFromElements` (the routes are still written as JSX), and `index.jsx` renders
+  `<RouterProvider>`. It replaced `<BrowserRouter>` + `<Routes>` on 2026-12-08. URLs and pages are
+  unchanged. The reason is `useBlocker`, which only works under a data router: it lets the admin
+  page hold a navigation and ask before unsaved drafts are lost.
+- **`App` is the parent route** with no path. It renders `SiteFrame` (with `ConnectionNotice`)
+  around `<Outlet />`, where the matched page appears.
+- `/admin` isn't in the Navbar, and it's code-split, so guests never download the admin code or
+  the Firebase Auth SDK. It's a separate chunk of about 26 kB gzipped.
 
 ## Page layout
 
@@ -156,7 +166,7 @@ SiteFrame                      h-dvh: one window tall; the page never scrolls
     `FaqList`. On `empty` or `error` they show `PageUnavailable`: "This page isn't available right
     now. Please refresh or check back later."
   - **`ConnectionNotice`** shows "We couldn't connect. Please refresh the page." under the menu
-    on every page when the startup fetch fails. `App.jsx` passes it to `SiteFrame` through the
+    on every page when the startup fetch fails. `App.jsx` (the shell route) passes it to `SiteFrame` through the
     `notice` prop, so `SiteFrame` itself never fetches, and the admin preview doesn't show it.
 - **`MarkdownContent`** (`shared/`) is `react-markdown` + `remark-breaks`.
   - A single Enter makes a line break, and a blank line makes a paragraph (`mb-[1lh]`).
@@ -165,8 +175,12 @@ SiteFrame                      h-dvh: one window tall; the page never scrolls
   - Links starting with `/` (but not `//`) become router `Link`s; other links open in a new tab
     with `rel="noopener noreferrer"`.
 
-## Admin (`src/pages/Admin.jsx`)
+## Admin (`src/pages/admin/`)
 
+- **Split:** `Admin.jsx` handles sign-in and owns the state that must outlive the editor's screen
+  (`pageId`, `drafts`, the content query). `ContentEditor.jsx` is the editor, receiving those as
+  props; its modals and FAQ errors are local state. Lifting the drafts means a later second
+  tab can hide the editor without losing them.
 - **Auth status:** `authStatus` is `checking | signedOut | verifying | checkFailed | admin`.
   - `onAuthStateChanged` runs in an effect; its return value is the cleanup.
   - When a user appears, `checkIsAdmin()` runs. A non-admin is signed out, with a notice.
@@ -180,9 +194,13 @@ SiteFrame                      h-dvh: one window tall; the page never scrolls
   - Which row is open is local UI state in `FaqEditor`; rows with errors are always open.
 - **Drafts:**
   - Drafts are kept per page (`drafts[pageId]`): a string or an items array. The editor shows
-    `draft ?? savedContent`.
-  - `isDirty` is derived from them (`!==` or `faqItemsEqual`). It drives the Unsaved marker and a
-    `beforeunload` warning. Navbar links aren't blocked: `BrowserRouter` can't block navigation.
+    `draft ?? savedEditorContent(...)`.
+  - `lib/content/admin/drafts.js` decides what's unsaved: `isDraftUnsaved` (`!==` or
+    `faqItemsEqual`; a draft edited back to the saved text doesn't count) drives the editor's
+    Unsaved marker, and `unsavedPageIds` checks every page's draft.
+  - While any page is unsaved, three warnings name the pages: `useBlocker` + `window.confirm`
+    before leaving the route (Navbar links, the Back button), `beforeunload` before closing or
+    reloading the tab (the browser shows its own wording), and a confirm on Sign out.
 - **Saving:** `handleSave` validates FAQ drafts first. Missing fields block the save and set
   `faqErrorsShownFor`, so errors show only after a blocked Save, as in RSVP. The save is a
   `useMutation` that picks `savePageContent` or `saveFaqItems`. Its `onSuccess` returns
