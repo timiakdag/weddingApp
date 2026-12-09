@@ -3,7 +3,8 @@
 ## Folder layout
 
 - `src/pages/`: routed, top-level screens, one per `<Route>` in `router.jsx`. A route made of
-  several screens gets its own folder: `pages/admin/` (`Admin.jsx`, `ContentEditor.jsx`).
+  several screens gets its own folder: `pages/admin/` (`Admin.jsx`, `ContentEditor.jsx`,
+  `ResponsesDownload.jsx`).
 - `src/reactComponents/`, in four folders:
   - `layout/`: the site shell, reused across pages: `SiteFrame`, `Navbar`, `ConnectionNotice`,
     `ContentWrapper`, `PageHeader`, `InsideArchDiv`, `ArchedTextBox` (see Page layout below).
@@ -19,11 +20,16 @@
 - `src/lib/<feature>/`: non-UI logic as plain modules, grouped by feature, each with a `.test.js`
   beside it:
   - `rsvp/`: reducer, form validation, save rules, guest search. Moved there from `src/pages/` on
-    2026-11-30.
+    2026-11-30. `rsvp/admin/` holds the admin's responses download (see "Responses download"
+    below).
   - `content/`: editable page text. `pages/` is the registry, plus `pageContent.js` and
     `usePageContent.js`. `content/admin/` holds what only the admin editor uses (`drafts.js`), so
     a file's folder says who uses it.
-  - `admin/`: `adminAuth.js`, for sign-in and the admin check.
+  - `admin/`: `adminAuth.js`, for sign-in and the admin check, which both admin tabs share.
+  - **Placement rule (decided 2026-12-09):** `lib/<data>/` is named for the data a file works
+    with. Parts only `/admin` uses go in an `admin/` subfolder of it (`content/admin/`,
+    `rsvp/admin/`), rather than in a `lib/admin/<feature>/` folder. That keeps the export next to
+    the code that defines a response's shape.
 - `scripts/`: Node helper scripts (currently the Vitest wrapper).
 - `src/images/`: background images bundled by Vite (output with hashed names in `dist/assets/`).
   Carousel photos are served from Cloudinary instead (see Home below).
@@ -91,7 +97,8 @@
 - **`App` is the parent route** with no path. It renders `SiteFrame` (with `ConnectionNotice`)
   around `<Outlet />`, where the matched page appears.
 - `/admin` isn't in the Navbar, and it's code-split, so guests never download the admin code or
-  the Firebase Auth SDK. It's a separate chunk of about 26 kB gzipped.
+  the Firebase Auth SDK. It's a separate chunk of about 28 kB gzipped. The Excel library is a
+  further chunk (about 21 kB gzipped), loaded only when an admin clicks Download.
 
 ## Page layout
 
@@ -177,10 +184,16 @@ SiteFrame                      h-dvh: one window tall; the page never scrolls
 
 ## Admin (`src/pages/admin/`)
 
-- **Split:** `Admin.jsx` handles sign-in and owns the state that must outlive the editor's screen
-  (`pageId`, `drafts`, the content query). `ContentEditor.jsx` is the editor, receiving those as
-  props; its modals and FAQ errors are local state. Lifting the drafts means a later second
-  tab can hide the editor without losing them.
+- **Split:** `Admin.jsx` handles sign-in and the tabs, and owns the state that must outlive the
+  editor's screen (`pageId`, `drafts`, the content query). `ContentEditor.jsx` is the editor,
+  receiving those as props; its modals and FAQ errors are local state. `ResponsesDownload.jsx`
+  is the second tab.
+- **Tabs:** `section` is `"content" | "responses"`. Only the selected tab is rendered, so the other
+  unmounts. That's safe for the editor because the drafts live in `Admin`. The Edit content tab
+  shows "● Unsaved" while any page has a draft.
+- **The white card** has `self-start`. `SiteFrame`'s content row is a fixed-height flex row, which
+  stretches its children to its height by default. Without `self-start`, taller content (the tab
+  bar pushed the footer down) spilled out below the card.
 - **Auth status:** `authStatus` is `checking | signedOut | verifying | checkFailed | admin`.
   - `onAuthStateChanged` runs in an effect; its return value is the cleanup.
   - When a user appears, `checkIsAdmin()` runs. A non-admin is signed out, with a notice.
@@ -213,6 +226,65 @@ SiteFrame                      h-dvh: one window tall; the page never scrolls
   - Clicks on links and on the Navbar row (`[data-site-nav]`) are swallowed in the capture
     phase, so nothing navigates away from the draft. Other clicks work, so FAQ answers open. It
     doesn't use `inert`, because that would also block wheel scrolling and the FAQ buttons.
+
+## Responses download (`/admin` → Guest responses)
+
+Built 2026-12-09. It exports every `responses` document to an `.xlsx` and tracks what changed
+since the last download.
+
+```
+ResponsesDownload.jsx (pages/admin)      displays status; Download and Refresh buttons
+└── useResponsesExport(email)            TanStack Query: two queries + the download mutation
+    ├── responses.js                     Firestore: loadAllResponses, loadLastExport, saveLastExport
+    ├── responsesExport.js               pure: rows, change count, filename, cellText (tested)
+    └── writeWorkbook.js                 write-excel-file, loaded by dynamic import()
+```
+(all under `src/lib/rsvp/admin/` except the screen)
+
+- **The file** (`exportFileName`): `wedding-responses-YYYY-MM-DD-HHmm.xlsx`, in local time. The
+  browser saves it like any download; the page can't choose a folder.
+  - **Guests tab** (`buildGuestRows`): one row per `partyMembers` entry, giving Guest (extra guests
+    get " (extra guest)"), RSVP (Yes / No / blank), Dietary requirements, Party
+    (`selectedGuest.fullName`) and Response updated (a `Date`).
+  - **Songs tab** (`buildSongRows`): one row per song, giving Party, List ("Play" / "Don't play"),
+    Artist and Title. Only fully blank entries are skipped; half-filled ones are kept.
+  - Parties are sorted by `selectedGuest` name. The workbook has a bold, frozen header row, column
+    widths, and the date format `yyyy-mm-dd hh:mm`.
+- **The marker,** `adminExports/latest`: `{ exportedAt, exportedBy, latestResponseAt,
+  responseCount }`.
+  - `countChangedSince(responses, latestResponseAt)` counts responses with a newer `updatedAt`.
+  - It compares against the newest response *in the last file*, not the download time. Both sides
+    are server times, so client clock skew can't matter, and a response saved mid-download is
+    still caught.
+  - It counts parties, both new and resubmitted. They can't be told apart, because `setDoc`
+    overwrites the document.
+  - `latestResponseAt` falls back to the epoch if no response has a time, since the rule requires a
+    timestamp.
+- **Queries:** `["admin", "responses"]` and `["admin", "lastExport"]`, with `staleTime: 0` and
+  `retry: 1`. They load when the tab opens, not at sign-in.
+  - Download calls `queryClient.query(responsesQuery)` to fetch fresh data, builds and saves the
+    file, then writes the marker and invalidates `lastExport`. (`fetchQuery` is deprecated in
+    TanStack Query 5.108 in favour of `query`.)
+  - `status` is `"error"` if either query failed, even while the other is still loading.
+- **Screen states:** a spinner while loading. On an error, "This account isn't an admin."
+  (`permission-denied`) or "Couldn't load responses…", plus Try again. When ready, it shows:
+  - the response count
+  - "Not downloaded yet." / "Last downloaded … by … (N responses)."
+  - "**N new or changed since then.**" or "Nothing new since the last download."
+  - Download (disabled with no responses; "Preparing file…" while working) and Refresh
+
+  Download stays enabled when nothing has changed.
+- **Guest text** passes through `cellText`: anything that isn't a string becomes `""`, and text
+  over Excel's 32,767-character limit is cut and ends with "…".
+  - write-excel-file writes strings as shared-string cells (`t="s"`), never formulas, so `=1+1`
+    stays text.
+  - It drops XML-invalid characters and escapes `&`, `<` and `>`.
+  - A CSV re-save would make Excel evaluate a leading `=`, `+`, `-` or `@`, so keep the file as
+    `.xlsx`.
+- **`.gitignore`** has `*.xlsx` (any depth), because the file holds guest names and dietary
+  details.
+- **Not included yet:** invited guests with no response, and columns for future RSVP questions.
+  Both are on the roadmap.
 
 ## Home (`src/pages/Home.jsx`)
 
@@ -337,7 +409,8 @@ components have no buttons of their own and never call Firestore.
 
 - `firebase.js` initializes `firebase/app`, and exports `app` and `db` from `firebase/firestore`.
 - **Auth is for admins only.** `src/lib/admin/adminAuth.js` creates Firebase Auth with Google
-  sign-in (`signInWithPopup`), and only the lazy admin chunk imports it. Guests never sign in:
+  sign-in (`signInWithPopup`), and only the lazy admin chunk imports it. Signed-in admins can also
+  list `responses` and read and write `adminExports`, for the responses download. Guests never sign in:
   they're identified by matching their typed name against `invitations`.
 - `firebase` (v13) is a direct dependency. `firebaseui` was removed on 2026-11-22: it was unused
   and only supports Firebase 9/10. The admin sign-in uses a plain button, not a UI library.

@@ -1,7 +1,8 @@
 # Firestore Schema
 
 The repo has no schema file. The field shapes below come from the read and write calls in
-`src/pages/Rsvp.jsx`, `src/reactComponents/rsvp/RsvpPage.jsx` and `src/lib/content/pageContent.js`. If a task depends on exact field
+`src/pages/Rsvp.jsx`, `src/reactComponents/rsvp/RsvpPage.jsx`, `src/lib/content/pageContent.js`
+and `src/lib/rsvp/admin/responses.js`. If a task depends on exact field
 behavior, check the Firebase console. The security rules, however, are the deployed rules, not a
 reconstruction.
 
@@ -9,6 +10,11 @@ reconstruction.
 
 The rules are edited in the Firebase console (test project first, then prod) and aren't in the
 repo. The real admin emails exist only there; the copy below uses placeholders.
+
+Everything below sits inside `service cloud.firestore { match /databases/{database}/documents {
+… } }`, with `rules_version = '2'` at the top. A function is only visible inside the block that
+declares it, so a `match` placed after the documents block's closing `}` can't call `isAdmin()`.
+The console then reports it as an invalid function.
 
 ```
 function isAdmin() {
@@ -22,9 +28,11 @@ match /invitations/{docId} {
   allow write: if false;
 }
 
-match /responses/{document} {
+match /responses/{id} {
   allow get, create, update: if true;
-  allow list, delete: if false;
+  // Admins may list the whole collection (the download); guests still can't.
+  allow list: if isAdmin();
+  allow delete: if false;
 }
 
 // Read-only probe the admin page uses right after sign-in. No document needs to exist: reading a
@@ -50,7 +58,29 @@ match /pageContent/{pageId} {
   );
   allow delete: if false;
 }
+
+// Shared "last downloaded" marker for the responses download. One document: adminExports/latest.
+match /adminExports/{docId} {
+  allow read: if isAdmin();
+  allow write: if isAdmin()
+    && request.resource.data.keys().hasOnly(['exportedAt', 'exportedBy', 'latestResponseAt', 'responseCount'])
+    && request.resource.data.exportedAt == request.time
+    && request.resource.data.exportedBy == request.auth.token.email
+    && request.resource.data.latestResponseAt is timestamp
+    && request.resource.data.responseCount is int;
+  allow delete: if false;
+}
 ```
+
+The `responses` list rule and the `adminExports` block were published to the **test** project
+on 2026-12-09. Prod needs them before the download is deployed there.
+
+The `{id}`, `{docId}` and `{pageId}` names are just variables for the document ID. They only
+matter where a rule uses them, as `pageContent` does.
+
+`rules_version = '2'` is the rules *language* version, not a revision counter; only `'1'` and
+`'2'` exist. The console keeps every published version in its history list, which is where to
+look at or roll back earlier rules.
 
 Rules can't loop over a list, so they don't check each Q+A entry. The required fields and lengths
 are enforced by `validateFaqItems` and the editor's `maxLength`s. Admin-only writing is the real
@@ -63,8 +93,9 @@ so a broad rule elsewhere can't be overridden by a narrow one.
 is loaded from a trusted context (the import script in `csvFolder/`, which uses admin
 credentials), never from the web app.
 
-**`responses`** allows any client to read (by ID), create or update a document. Listing the
-collection and deleting are blocked. There's no `request.auth` check and no ownership rule, so
+**`responses`** allows any client to read (by ID), create or update a document. Deleting is
+blocked, and only admins may list the collection (the responses download). The returning-guest
+restore is a single-document `get`, so the admin-only list doesn't affect it. There's no `request.auth` check and no ownership rule, so
 anyone who knows a `partyIdentifier` can read or overwrite that party's response.
 
 This is an accepted tradeoff for a low-stakes RSVP site. `partyIdentifier` is a random UUID, so
@@ -162,6 +193,23 @@ Holds no documents. `checkIsAdmin()` in `src/lib/admin/adminAuth.js` reads `admi
 - Success means the account is an admin.
 - `permission-denied` means it isn't, and the admin page signs it out.
 - Any other error (for example offline) is rethrown, and the page offers to try again.
+
+## `adminExports` collection
+
+One document, `adminExports/latest`, written by `saveLastExport` in
+`src/lib/rsvp/admin/responses.js` after each responses download. It's shared by all admins.
+
+```
+{
+  exportedAt: serverTimestamp(),   // the rules require request.time
+  exportedBy: string,              // the admin's email; the rules require the signed-in email
+  latestResponseAt: Timestamp,     // newest responses.updatedAt in that file (sent as a JS Date)
+  responseCount: number,           // responses in that file
+}
+```
+
+The admin panel counts responses whose `updatedAt` is later than `latestResponseAt` as "new or
+changed since the last download".
 
 ## Leftover snippet
 

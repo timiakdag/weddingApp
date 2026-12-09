@@ -3,7 +3,8 @@
 A wedding website with a guest RSVP flow. Guests look themselves up by name, RSVP for every member
 of their party, record dietary requirements, and submit song requests. The rest of the site is
 informational pages (schedule, our story, FAQ, accommodation). A hidden `/admin` page lets approved
-Google accounts edit the Our Story, Schedule, Q+A and Accommodation content.
+Google accounts edit the Our Story, Schedule, Q+A and Accommodation content, and download every
+guest response as an Excel file.
 
 ## Tech stack
 
@@ -26,6 +27,8 @@ Google accounts edit the Our Story, Schedule, Q+A and Accommodation content.
 - **Cloudinary** (`@cloudinary/react`, `@cloudinary/url-gen`) serves the home-page image carousel
   in `src/pages/Home.jsx`, configured via `VITE_CLOUDINARY_CLOUD_NAME`.
 - **Fuse.js** for fuzzy guest-name search.
+- **write-excel-file** (`write-excel-file/browser`) builds the admin's `.xlsx` download. It's
+  loaded with a dynamic `import()` only when Download is clicked, so it's a separate chunk.
 - **ESLint 10** (flat config in `eslint.config.mjs`) with `eslint-plugin-react-hooks`. Run it
   with `npm run lint`.
 - **Vitest 5** for unit tests (`*.test.js` next to the file under test). Run with `npm test`, or
@@ -39,7 +42,8 @@ Google accounts edit the Our Story, Schedule, Q+A and Accommodation content.
 ## Architecture
 
 - `src/pages/`: routed screens. `pages/admin/` holds the `/admin` route split into its screens:
-  `Admin.jsx` (sign-in, drafts, leave warnings) and `ContentEditor.jsx`.
+  `Admin.jsx` (sign-in, the two tabs, drafts, leave warnings), `ContentEditor.jsx` and
+  `ResponsesDownload.jsx`.
 - `src/reactComponents/`: components in four groups.
   - `layout/` is the site shell: `SiteFrame`, `Navbar`, `ConnectionNotice`, `ContentWrapper`,
     `PageHeader`, `InsideArchDiv`, `ArchedTextBox`.
@@ -49,10 +53,13 @@ Google accounts edit the Our Story, Schedule, Q+A and Accommodation content.
   - `admin/` holds the admin editor's pieces: `SignInPanel`, `EditorFooter`, `FaqEditor`,
     `FormatHelp`.
 - `src/lib/<feature>/`: non-UI logic grouped by feature, with its tests beside it:
-  - `rsvp/`: reducer, form validation, save rules, guest search.
+  - `rsvp/`: reducer, form validation, save rules, guest search. `rsvp/admin/` holds the admin's
+    responses download.
   - `content/`: editable page content, its registry, and the FAQ list rules (`faqItems.js`).
     `content/admin/` holds the parts only the admin editor uses (`drafts.js`).
-  - `admin/`: sign-in and the admin check.
+  - `admin/`: sign-in and the admin check, shared by both admin tabs.
+  - The rule: `lib/<data>/` for the data a file works with, and an `admin/` subfolder for the parts
+    only `/admin` uses.
 - Routes (`src/router.jsx`):
   - `/` Home
   - `/schedule`, `/ourstory` and `/accommodation`: all `EditableTextPage`, each with its own
@@ -138,6 +145,9 @@ mount when `import.meta.env.DEV` is true (`npm run dev`).
   document also has `updatedAt` and `updatedBy` (the admin's email).
 - `adminCheck`: holds no documents. The admin page reads `adminCheck/probe` right after sign-in,
   and the security rules allow that only for admins.
+- `adminExports`: one document, `latest`, the shared "last downloaded" marker for the responses
+  download: `exportedAt` (server time), `exportedBy` (email), `latestResponseAt` (the newest
+  response `updatedAt` in that file) and `responseCount`. Admin-only.
 
 ### Editable page content and `/admin`
 
@@ -166,6 +176,8 @@ mount when `import.meta.env.DEV` is true (`npm run dev`).
 - **The admin page:** `src/pages/admin/`.
   - `Admin.jsx` signs in with Google, then checks for admin access. A non-admin is signed
     straight back out.
+  - It has two tabs, **Edit content** and **Guest responses** (`section` state). A hidden tab
+    unmounts. The Edit content tab shows "● Unsaved" while any page has a draft.
   - `Admin.jsx` also owns the drafts, so they outlive the editor's screen. Unsaved drafts on any
     page trigger a confirm before leaving the route (`useBlocker`: Navbar links, Back), closing or
     reloading the tab (`beforeunload`), and signing out.
@@ -174,6 +186,32 @@ mount when `import.meta.env.DEV` is true (`npm run dev`).
   - It has formatting help, and a full-screen preview drawn inside a second `SiteFrame`.
   - It refetches before editing, and a save invalidates the cache.
 - **Security:** hiding the route is not security. The Firestore rules decide who can write.
+
+### Responses download (`/admin` → Guest responses)
+
+- **The file:** `wedding-responses-YYYY-MM-DD-HHmm.xlsx`, saved by the browser like any download.
+  - The **Guests** tab has one row per party member: Guest, RSVP, Dietary requirements, Party (the
+    guest who answered) and Response updated. Named extra guests are marked "(extra guest)".
+  - The **Songs** tab has one row per song: Party, Play / Don't play, Artist and Title.
+  - Parties are sorted by name. Invited guests who haven't responded aren't listed, because they
+    have no `responses` document.
+- **What's new since the last download:** the panel counts responses whose `updatedAt` is newer
+  than `adminExports/latest.latestResponseAt`. Both times are Firestore server times, so the
+  admin's clock doesn't matter. It counts parties, both new and resubmitted. The marker is
+  shared, so every admin sees the same "last downloaded" line.
+- **Code, in `src/lib/rsvp/admin/`:**
+  - `responses.js`: Firestore. It reads every response (a cached offline answer counts as a
+    failure), and reads and saves the marker. Timestamps become JS `Date`s here.
+  - `responsesExport.js`: pure rules, with tests. It builds both tabs' rows, counts the changes,
+    and makes the filename. `cellText` cuts guest text over Excel's 32,767-character cell limit.
+  - `writeWorkbook.js`: the only file that knows the Excel library. It writes a bold, frozen
+    header row and real Excel dates.
+  - `useResponsesExport.js`: TanStack Query. Download re-fetches the responses first, so the file
+    includes anything submitted since the tab opened. It records the marker only after the file
+    is made.
+- **Guest text in the file:** every value is a text cell, never a formula, so input like `=1+1`
+  shows as typed. The library escapes or drops characters that would break the file. Keep it as
+  `.xlsx`, because Excel does evaluate a leading `=` in a CSV.
 
 ### Not yet wired up
 
@@ -251,8 +289,8 @@ navigation, including the mobile hamburger menu, is `reactComponents/layout/Navb
   under two spellings of the same path. `scripts/vitest.mjs` uppercases the drive letter before
   starting Vitest. Delete it once `npx vitest run` works from a `c:\` terminal.
 - **Firestore rules are permissive by design.** `invitations` is client read-only. `responses`
-  allows any client to create, update and read any document by its ID, but not to list the
-  collection or delete. The only protection is that the document ID is an unguessable UUID. This
+  allows any client to create, update and read any document by its ID, but not to delete. Only
+  admins may list the collection (for the download). The only protection is that the document ID is an unguessable UUID. This
   is an accepted tradeoff for a low-stakes RSVP site. Discuss it before tightening, because
   stricter ownership checks would need guest sign-in or App Check.
 - **Editable pages start empty in a new Firebase project.** After the first deploy to a project,
@@ -269,6 +307,8 @@ navigation, including the mobile hamburger menu, is `reactComponents/layout/Navb
   - **Effect:** sign-in still completes, and our code can't prevent the warning.
   - **Not worth switching to redirect sign-in:** that needs more setup and brings its own
     problems with browser storage.
+- **Downloaded `.xlsx` files are gitignored** (`*.xlsx`, at any depth). They hold guest names and
+  dietary details, and the repo is public. Never force-add one.
 - **The dev-mode `localStorage` clear** in the RSVP flow is intentional. Keep the
   `import.meta.env.DEV` guard if you add more persisted state. Because of it, the returning-guest
   restore only runs in a build (`npm run build:test`, then `npm run preview`).

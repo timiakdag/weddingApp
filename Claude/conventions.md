@@ -15,6 +15,12 @@ project rather than breaking from it in one file.
   `.test.js` beside it (`rsvp/`, `content/`, `admin/`). A new feature gets its own folder instead
   of joining a shared grab-bag folder. A hook that only wraps a feature's data layer
   (`usePageContent.js`) can live there too.
+- Name the `lib` folder for the data a file works with. Logic only `/admin` uses goes in an
+  `admin/` subfolder of that data's folder (`lib/content/admin/drafts.js`,
+  `lib/rsvp/admin/responsesExport.js`), not in `lib/admin/`. `lib/admin/` holds only what every
+  admin screen shares (sign-in).
+- A route with several screens gets a folder in `pages/` (`pages/admin/`). Its parent screen owns
+  state that must survive switching between them (the admin drafts).
 - When moving files, use `git mv` so history follows them, and run `npm test`, `npm run lint` and
   `npm run build` afterwards. A broken import fails the build, not lint.
 
