@@ -79,6 +79,11 @@ The RSVP rules are split by purpose into three plain modules, each with its own 
 | Which guests exist, what was typed | `rsvpReducer.js` | A host's "no" removes their extra guests |
 | Whether the guest can leave a step | `rsvpFormValidation.js` | Every party member answers Yes or No |
 | What gets written to Firestore | `rsvpSaveRules.js` | No diet saved for a declined guest |
+| What a song entry needs (optional input) | `songRules.js` | Both artist and title to add; one per list |
+
+- **Optional inputs don't block a step.** A half-typed song is shown in red only after its own Add
+  button is pressed, and leaving the step with unadded text asks for confirmation instead of
+  blocking. Required answers (Yes/No) use `STEP_REQUIREMENTS` and block Next and Submit.
 
 - **Keep answers in state, filter on save.** Don't delete what the guest typed when they answer
   "no", so changing back to "yes" restores it. `applyAttendanceRules` decides what's saved, so

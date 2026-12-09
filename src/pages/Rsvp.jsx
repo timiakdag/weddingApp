@@ -4,6 +4,7 @@ import { db } from "../firebase";
 import { rsvpReducer, initialRsvpState } from "../lib/rsvp/rsvpReducer";
 import { applyAttendanceRules } from "../lib/rsvp/rsvpSaveRules";
 import { getStepErrors, getFormErrors } from "../lib/rsvp/rsvpFormValidation";
+import { hasTypedSong } from "../lib/rsvp/songRules";
 import RsvpPage from "../reactComponents/rsvp/RsvpPage"
 import DietPage from "../reactComponents/rsvp/DietPage";
 import SongPage from "../reactComponents/rsvp/SongPage";
@@ -12,6 +13,9 @@ import InsideArchDiv from "../reactComponents/layout/InsideArchDiv";
 
 // enabled:hover so a greyed-out button doesn't react to the mouse.
 const NAV_BUTTON = "px-4 py-2 bg-white border rounded text-black enabled:hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed";
+
+const EMPTY_SONG_ENTRIES = { yes: { artist: "", title: "" }, no: { artist: "", title: "" } };
+const UNADDED_SONG_WARNING = 'Songs you typed but didn\'t add with "Add Song" won\'t be saved.';
 
 function Rsvp(){
     //:Doc variables:
@@ -31,6 +35,11 @@ function Rsvp(){
     // lastPage -> derived: the song page, or page 0 when everyone has answered and nobody is
     //   attending (there's nothing more to ask, so step 0 shows Submit).
     // submitStatus -> "idle" | "submitting" | "success" | "error"
+    // songEntries -> what's typed in the song page's inputs but not yet added with "Add Song":
+    //   { yes: { artist, title }, no: { artist, title } }. UI text, not part of the response, so
+    //   it's useState here rather than in the reducer. It lives in Rsvp (not SongPage) so Back and
+    //   Submit can warn before that text is lost.
+    // unaddedSongTyped -> derived: on the song step with such text typed.
     //
     //:Doc database
     // invitations:
@@ -59,6 +68,8 @@ function Rsvp(){
     const [errorsShownFor, setErrorsShownFor] = useState(null);
     const showStepErrors = errorsShownFor === stepKey;
     const [submitStatus,setSubmitStatus] = useState("idle");
+    const [songEntries, setSongEntries] = useState(EMPTY_SONG_ENTRIES);
+    const unaddedSongTyped = stepKind === "songs" && hasTypedSong(songEntries);
 
     async function handleSubmit(e){
       e.preventDefault(e);
@@ -72,6 +83,11 @@ function Rsvp(){
       // show there; a requirement on a later step would need to send the guest back to it.
       if (getFormErrors(rsvp).length > 0) {
         setErrorsShownFor(stepKey);
+        return;
+      }
+      // Songs are optional, so typed-but-not-added text doesn't block; the guest just confirms
+      // they're happy to lose it. Only songRequests is ever saved.
+      if (unaddedSongTyped && !window.confirm(`${UNADDED_SONG_WARNING} Submit anyway?`)) {
         return;
       }
       // Save rules decide what reaches Firestore (e.g. no diet for a guest who declined).
@@ -159,7 +175,7 @@ function Rsvp(){
           "onDietaryChange": handleDietaryChange,
         }}/>;
       }else{
-        page = <SongPage props={{songRequests,dispatch}}></SongPage>;
+        page = <SongPage props={{songRequests, dispatch, songEntries, setSongEntries}}></SongPage>;
       }
       
       return(<div>
@@ -176,6 +192,12 @@ function Rsvp(){
     }
 
     function prevPageLogic(){
+      if (unaddedSongTyped) {
+        if (!window.confirm(`${UNADDED_SONG_WARNING} Go back anyway?`)) {
+          return;
+        }
+        setSongEntries(EMPTY_SONG_ENTRIES);
+      }
       setCurrentPage(prev => prev-1)
     }
 

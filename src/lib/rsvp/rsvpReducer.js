@@ -18,7 +18,9 @@
 //                         { guestId: "<hostGuestId>-guest-<i>", fullName, isAdditionalGuest: true, hostGuestId }
 //  rsvpStatus          -> { [guestId]: "yes" | "no" | null }
 //  dietaryRequirements -> { [guestId]: string }
-//  songRequests        -> { yes: [{ artist, title }], no: [{ artist, title }] }
+//  songRequests        -> { yes: [{ artist, title }], no: [{ artist, title }] }, at most
+//                         MAX_SONGS_PER_LIST (one) each; older saved responses may hold more
+import { isSongListFull } from "./songRules";
 
 export const initialRsvpState = {
   selectedGuest: null,
@@ -195,12 +197,17 @@ export function rsvpReducer(state, action) {
       };
 
     // songAdded
-    // When:    "Add Song" is clicked on SongPage. SongPage trims the text and skips an empty title
-    //          before dispatching.
+    // When:    "Add Song" is clicked on SongPage. SongPage trims the text and only dispatches a
+    //          song with both an artist and a title (canAddSong in songRules.js).
     // Payload: { list: "yes" | "no", song: { artist, title } }. "yes" means play, "no" means
     //          don't play.
     // Changes: appends the song to songRequests[list]. Songs belong to the party, not to a guest.
+    //          Ignored when the list already has MAX_SONGS_PER_LIST songs, so no other path can
+    //          add a second one.
     case "songAdded":
+      if (isSongListFull(state.songRequests[action.list])) {
+        return state;
+      }
       return {
         ...state,
         songRequests: {

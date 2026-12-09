@@ -53,8 +53,8 @@ guest response as an Excel file.
   - `admin/` holds the admin editor's pieces: `SignInPanel`, `EditorFooter`, `FaqEditor`,
     `FormatHelp`.
 - `src/lib/<feature>/`: non-UI logic grouped by feature, with its tests beside it:
-  - `rsvp/`: reducer, form validation, save rules, guest search. `rsvp/admin/` holds the admin's
-    responses download.
+  - `rsvp/`: reducer, form validation, save rules, song rules, guest search. `rsvp/admin/` holds
+    the admin's responses download.
   - `content/`: editable page content, its registry, and the FAQ list rules (`faqItems.js`).
     `content/admin/` holds the parts only the admin editor uses (`drafts.js`).
   - `admin/`: sign-in and the admin check, shared by both admin tabs.
@@ -91,13 +91,23 @@ Content must stay inside the background's arch. Pages use one of two modes:
 `src/pages/Rsvp.jsx` owns all form state and chooses the step to render. The response being built
 (`selectedGuest`, `partyMembers`, `additionalGuests`, `rsvpStatus`, `dietaryRequirements`,
 `songRequests`) lives in one `useReducer` defined in `src/lib/rsvp/rsvpReducer.js`. `currentPage`,
-`submitStatus`, `errorsShownFor` and the search text stay as `useState`.
+`submitStatus`, `errorsShownFor`, the search text and `songEntries` (song text typed but not yet
+added) stay as `useState`.
 
 1. **Step 0, `RsvpPage`**: loads the full `invitations` collection once, searches it client-side,
    then shows the matched party in a `ChoiceListBinary` (required Yes/No for each member).
 2. **Steps 1..N, `DietPage`**: one step per attending guest (`rsvpStatus` "yes", including named
-   extra guests), with a free-text dietary field.
-3. **Final step, `SongPage`**: "play" and "don't play" lists of `{ artist, title }`.
+   extra guests), with a free-text dietary field (at most 500 characters).
+3. **Final step, `SongPage`**: one optional "play" song and one optional "don't play" song, each
+   `{ artist, title }` (at most 100 and 150 characters). The rules are in `src/lib/rsvp/songRules.js`:
+   - **Add Song** needs both fields. With one missing, that field turns red, with its message
+     under it. The mark shows only after a blocked Add, and clears once the field is filled or
+     both fields are emptied.
+   - **One song per list:** once a list has its song, its inputs and Add are disabled until the
+     song is removed. The reducer's `songAdded` also ignores a second song.
+   - **Back or Submit** with song text typed but not added asks first (`window.confirm`). OK drops
+     the text and continues; Cancel stays. `songEntries` lives in `Rsvp.jsx`, not `SongPage`, so
+     these buttons can see it.
 
 If everyone answers and nobody is attending, the form ends at step 0, which is then the last step.
 
@@ -111,7 +121,7 @@ apply:
 Missing required answers don't disable anything: Next and Submit stay clickable, and are blocked
 with error messages.
 
-Three modules hold the RSVP rules, each with one job:
+Three modules hold the RSVP rules, each with one job (plus `songRules.js` for the song inputs):
 
 - `rsvpReducer.js`: which guests exist and what was typed. The form state keeps a declined
   guest's answers, so changing No back to Yes restores them.
@@ -290,7 +300,8 @@ navigation, including the mobile hamburger menu, is `reactComponents/layout/Navb
   starting Vitest. Delete it once `npx vitest run` works from a `c:\` terminal.
 - **Firestore rules are permissive by design.** `invitations` is client read-only. `responses`
   allows any client to create, update and read any document by its ID, but not to delete. Only
-  admins may list the collection (for the download). The only protection is that the document ID is an unguessable UUID. This
+  admins may list the collection (for the download). A create or update is rejected if either
+  song list has more than one song. The only protection is that the document ID is an unguessable UUID. This
   is an accepted tradeoff for a low-stakes RSVP site. Discuss it before tightening, because
   stricter ownership checks would need guest sign-in or App Check.
 - **Editable pages start empty in a new Firebase project.** After the first deploy to a project,

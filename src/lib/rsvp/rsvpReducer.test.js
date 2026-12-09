@@ -228,13 +228,28 @@ describe("songAdded and songRemoved", () => {
     const state = apply(
       selectedParty(),
       { type: "songAdded", list: "yes", song: { artist: "A", title: "First" } },
-      { type: "songAdded", list: "yes", song: { artist: "B", title: "Second" } },
       { type: "songAdded", list: "no", song: { artist: "C", title: "Never" } },
       { type: "songRemoved", list: "yes", index: 0 },
     );
 
-    expect(state.songRequests.yes).toEqual([{ artist: "B", title: "Second" }]);
+    expect(state.songRequests.yes).toEqual([]);
     expect(state.songRequests.no).toEqual([{ artist: "C", title: "Never" }]);
+  });
+
+  it("ignores a second song in a list (one per list), until the first is removed", () => {
+    const full = apply(
+      selectedParty(),
+      { type: "songAdded", list: "yes", song: { artist: "A", title: "First" } },
+      { type: "songAdded", list: "yes", song: { artist: "B", title: "Second" } },
+    );
+    expect(full.songRequests.yes).toEqual([{ artist: "A", title: "First" }]);
+
+    const replaced = apply(
+      full,
+      { type: "songRemoved", list: "yes", index: 0 },
+      { type: "songAdded", list: "yes", song: { artist: "B", title: "Second" } },
+    );
+    expect(replaced.songRequests.yes).toEqual([{ artist: "B", title: "Second" }]);
   });
 });
 

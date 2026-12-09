@@ -311,8 +311,11 @@ An image carousel served by Cloudinary:
   clear a declined guest's own answers, and it restores saved responses as-is. Both are left to
   the save rules.
 - **`useState`**: `name` (search text), `currentPage`, `errorsShownFor` (the
-  `partyIdentifier:page` key where Next or Submit was blocked), and
-  `submitStatus` (`"idle" | "submitting" | "success" | "error"`).
+  `partyIdentifier:page` key where Next or Submit was blocked),
+  `submitStatus` (`"idle" | "submitting" | "success" | "error"`), and `songEntries`
+  (`{ yes: { artist, title }, no: { artist, title } }`, the song text typed but not yet added).
+  `songEntries` is UI text, not part of the response, so it isn't in the reducer. It's held here,
+  not in `SongPage`, so Back and Submit can warn before it's lost.
 - **Derived on each render**:
   - In `Rsvp.jsx`:
     - `everyone`: party members plus named extra guests, saved as `partyMembers`.
@@ -322,10 +325,12 @@ An image carousel served by Cloudinary:
     - `showStepErrors`: `errorsShownFor` matches the current step, so errors reset on any step or
       party change without reset code.
     - `lastPage`: the song page, or 0 when everyone answered and nobody attends.
+    - `unaddedSongTyped`: on the song step with text in `songEntries` (`hasTypedSong`).
   - In `RsvpPage.jsx`, `sessionState`: `"party"` when `partyMembers` is non-empty, otherwise
     `"search"`.
 
 `RsvpPage` and `SongPage` receive `dispatch`. `DietPage` receives an `onDietaryChange` callback.
+`SongPage` also receives `songEntries` and `setSongEntries`.
 `RsvpPage` also receives `stepErrors` and `showStepErrors`.
 
 ### Rules modules
@@ -340,6 +345,15 @@ An image carousel served by Cloudinary:
   guests. Party fields (`PARTY_ANSWER_FIELDS`, currently `songRequests`) reset to empty when
   `anyoneAttending` is false. Because every save passes through it, stale data from older
   responses can't be resaved.
+- **`songRules.js`** (song inputs): `MAX_ARTIST_LENGTH` 100, `MAX_TITLE_LENGTH` 150 and
+  `MAX_SONGS_PER_LIST` 1.
+  - `missingSongFields(entry)` returns `[]` when both fields are empty or both are filled,
+    otherwise the empty one.
+  - `canAddSong(entry, list)` requires both fields and room in the list. `isSongListFull(list)`
+    checks the room, and the reducer's `songAdded` uses it too.
+  - `hasTypedSong(entries)` decides whether Back and Submit ask first.
+  - Songs are optional, so none of this is in `STEP_REQUIREMENTS`. A half-typed song never blocks
+    Submit; the guest confirms dropping it instead.
 
 ### `ChoiceListBinary` (`src/reactComponents/shared/ChoiceListBinary.jsx`)
 
@@ -367,9 +381,23 @@ required Yes/No lists.
 2. **Pages 1..N, `DietPage`**: one page per entry in `attendees` (guests answering "yes",
    including named extra guests), with free-text dietary requirements. The guest is found by
    `dietIndex = currentPage - 1`. A guest who changes to "no" keeps their entry in state (it comes
-   back if they change to "yes"), but it isn't saved.
-3. **Last page, `SongPage`**: "play" and "don't play" lists, each with an artist + title input
-   (`SongEntryBox`). Backed by `songRequests: { yes: [], no: [] }`.
+   back if they change to "yes"), but it isn't saved. The textarea stops at 500 characters.
+3. **Last page, `SongPage`**: "Song You Want To Hear" and "Song you DON'T Want To Hear", each an
+   artist + title input pair (`SongEntryBox`, `maxLength` 100/150) with Add Song. Backed by
+   `songRequests: { yes: [], no: [] }`, with at most one song each.
+   - **Add Song** with one field empty adds nothing. It sets `addTried[list]` (local state), so
+     that field gets a red border and placeholder, with "Add the artist too." or "Add the song
+     title too." directly under it. Filling the field clears the mark. Emptying both fields
+     resets `addTried`, so the mark returns only on the next blocked Add. Typing alone never
+     shows red.
+   - **A full list:** both inputs and Add are disabled, with "Remove this song to choose a
+     different one." Older responses with more songs still load and save as they are.
+   - **Back / Submit:** with `unaddedSongTyped`, `prevPageLogic` and `handleSubmit` confirm
+     first ("Songs you typed but didn't add with "Add Song" won't be saved. Go back / Submit
+     anyway?"). Submit confirms after its other checks, so a guest is never asked and then
+     blocked. OK on Back clears `songEntries`.
+   - **Enter** in a song input submits the form (the owner's choice, 2026-12-10), so it gets the
+     same Submit confirm.
 
 When everyone has answered and nobody attends, the form ends at page 0 (`lastPage`), and Submit
 appears there.

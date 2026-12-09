@@ -29,7 +29,10 @@ match /invitations/{docId} {
 }
 
 match /responses/{id} {
-  allow get, create, update: if true;
+  allow get: if true;
+  // One "play" and one "don't play" song per party.
+  allow create, update: if request.resource.data.songRequests.yes.size() <= 1
+                        && request.resource.data.songRequests.no.size() <= 1;
   // Admins may list the whole collection (the download); guests still can't.
   allow list: if isAdmin();
   allow delete: if false;
@@ -74,6 +77,10 @@ match /adminExports/{docId} {
 
 The `responses` list rule and the `adminExports` block were published to the **test** project
 on 2026-12-09. Prod needs them before the download is deployed there.
+
+The song-list limit on `responses` create and update (2026-12-10) needs `songRequests.yes` and
+`.no` on every save. `Rsvp.jsx` always sends both, empty when there are no songs. Rules can't
+check text lengths here; the form's `maxLength`s and the export's cell cut-off cover them.
 
 The `{id}`, `{docId}` and `{pageId}` names are just variables for the document ID. They only
 matter where a rule uses them, as `pageContent` does.
@@ -137,7 +144,7 @@ existing document.
   ],
   rsvpStatus: { [guestId]: "yes" | "no" | null },   // extra guests are always "yes" (named = attending)
   dietaryRequirements: { [guestId]: string },
-  songRequests: {
+  songRequests: {                                   // at most one song in each list (rules)
     yes: [{ artist: string, title: string }, ...],
     no:  [{ artist: string, title: string }, ...],
   },
